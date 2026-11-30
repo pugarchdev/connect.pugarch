@@ -1,5 +1,10 @@
 import { apiClient } from "./client";
-import { SendTemplatePayload, TemplateListResponse } from "@/types/whatsappTemplate";
+import {
+  ProvisionTemplatePayload,
+  ProvisionTemplateResponse,
+  SendTemplatePayload,
+  TemplateListResponse,
+} from "@/types/whatsappTemplate";
 
 export interface TemplateQuery {
   companyId: string;
@@ -23,6 +28,11 @@ export const templateAPI = {
 
   syncTemplates: async (companyId: string): Promise<any> =>
     apiClient.post("/templates/sync", { companyId }),
+
+  provisionTemplates: async (
+    payload: ProvisionTemplatePayload,
+  ): Promise<ProvisionTemplateResponse> =>
+    apiClient.post("/templates/provision", payload, { timeout: 120000 }),
 
   saveMapping: async (payload: {
     companyId: string;

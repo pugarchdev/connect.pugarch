@@ -30,7 +30,6 @@ import { getHierarchicalDepartmentAdmins } from '../services/notificationService
 import { notifyCompanyAdmins } from '../services/inAppNotificationService';
 
 const router = express.Router();
-const JHARSUGUDA_COMPANY_ID = process.env.JHARSUGUDA_COMPANY_ID || '69ad4c6eb1ad8e405e6c0858';
 
 // All routes require database connection and authentication
 router.use(requireDatabaseConnection);
@@ -550,24 +549,35 @@ router.post('/', enforceWhatsAppGrievanceCompliance, async (req: Request, res: R
       });
     }
 
-    Promise.allSettled([
+    const { triggerCitizenGrievanceVoiceCall } = await import('../services/voiceHubService');
+    const resolvedCategoryName =
+      (await Department.findById(departmentId).select('name'))?.name || category || 'N/A';
+    const resolvedSubDeptDisplayName = (grievance as any).subDepartmentId
+      ? (await Department.findById((grievance as any).subDepartmentId).select('name'))?.name || 'N/A'
+      : 'N/A';
+
+    await Promise.allSettled([
       triggerGrievanceNotifications({
         companyId,
         grievanceId: grievance.grievanceId,
         citizenName: grievance.citizenName,
         citizenPhone: grievance.citizenPhone,
-        category: (await Department.findById(departmentId).select('name'))?.name || category || 'N/A',
+        category: resolvedCategoryName,
         description: grievance.description,
         status: grievance.status,
-        subDepartmentName: (grievance as any).subDepartmentId
-          ? (await Department.findById((grievance as any).subDepartmentId).select('name'))?.name || 'N/A'
-          : 'N/A',
+        subDepartmentName: resolvedSubDeptDisplayName,
         language: grievance.language,
         assignedAdmins: targetAdmin ? [targetAdmin] : [],
         media: sanitizedMedia,
         buttonParam: 'https://sahaj.pugarch.in/'
       }).catch(err => console.error('Grievance template flow failed:', err)),
       notifyDepartmentAdminOnCreation(notificationPayload).catch(err => console.error('❌ Admin Notification failed:', err)),
+      triggerCitizenGrievanceVoiceCall({
+        grievance,
+        departmentName: resolvedCategoryName,
+        subDepartmentName: resolvedSubDeptDisplayName,
+        language: grievance.language,
+      }).catch(err => console.error('⚠️ [VoiceHub] Citizen voice call failed:', err)),
     ]);
 
     res.status(201).json({

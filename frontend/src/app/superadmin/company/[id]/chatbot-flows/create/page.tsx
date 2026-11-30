@@ -145,9 +145,23 @@ function CreateFlowPageContent() {
       handleSave(nodes, edges);
     };
 
+    const handleMetaLoaded = (event: any) => {
+      const { name, description } = event.detail || {};
+      if (name && (!flowName || flowName === "Untitled Flow")) {
+        setFlowName(name);
+      }
+      if (description && !flowDescription) {
+        setFlowDescription(description);
+      }
+    };
+
     window.addEventListener("flow:data", handleFlowData);
-    return () => window.removeEventListener("flow:data", handleFlowData);
-  }, [flowName, companyId, isEditing, editFlowId, user, handleSave]);
+    window.addEventListener("flow:metaLoaded", handleMetaLoaded);
+    return () => {
+      window.removeEventListener("flow:data", handleFlowData);
+      window.removeEventListener("flow:metaLoaded", handleMetaLoaded);
+    };
+  }, [flowName, flowDescription, companyId, isEditing, editFlowId, user, handleSave]);
 
   if (loading) {
     return (

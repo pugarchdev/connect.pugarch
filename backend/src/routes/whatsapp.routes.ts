@@ -10,6 +10,7 @@ import { logger } from '../config/logger';
 import { sendWhatsAppMessage, sendWhatsAppTemplate } from '../services/whatsappService';
 import { verifyWebhookSignature as verifyWebhookSignatureDigest } from '../utils/verifyWebhookSignature';
 import { authenticate } from '../middleware/auth';
+import { resolveAuthorizedCompanyId } from '../utils/accessControl';
 import ProcessedWhatsAppMessage from '../models/ProcessedWhatsAppMessage';
 
 const router = express.Router();
@@ -45,12 +46,23 @@ router.post('/send-template', requireDatabaseConnection, authenticate, async (re
       });
     }
 
-    const company = await Company.findById(companyId);
+    const authScope = await resolveAuthorizedCompanyId(req.user, companyId);
+    if (authScope.forbidden) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied to send templates for this company'
+      });
+    }
+    if (authScope.notFound || !authScope.companyObjectId) {
+      return res.status(404).json({ success: false, message: 'Company not found' });
+    }
+
+    const company = await Company.findById(authScope.companyObjectId);
     if (!company) {
       return res.status(404).json({ success: false, message: 'Company not found' });
     }
 
-    const config = await CompanyWhatsAppConfig.findOne({ companyId, isActive: true });
+    const config = await CompanyWhatsAppConfig.findOne({ companyId: authScope.companyObjectId, isActive: true });
     if (!config) {
       return res.status(404).json({ success: false, message: 'Active WhatsApp config not found for company' });
     }

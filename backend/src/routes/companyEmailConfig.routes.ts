@@ -5,6 +5,7 @@ import CompanyEmailTemplate from '../models/CompanyEmailTemplate';
 import Company from '../models/Company';
 import { authenticate } from '../middleware/auth';
 import { requireSuperAdmin } from '../middleware/rbac';
+import { resolveAuthorizedCompanyId } from '../utils/accessControl';
 import nodemailer from 'nodemailer';
 import SMTPTransport from 'nodemailer/lib/smtp-transport';
 import { generateNotificationEmail, getTransporterForCompany, sendEmail } from '../services/emailService';
@@ -87,19 +88,22 @@ router.get('/', authenticate, requireSuperAdmin, async (req: Request, res: Respo
  */
 router.get('/company/:companyId', authenticate, async (req: Request, res: Response) => {
   try {
-    const { companyId } = req.params;
-    let query: any = {};
-    if (mongoose.Types.ObjectId.isValid(companyId)) {
-      query.companyId = new mongoose.Types.ObjectId(companyId);
-    } else {
-      const company = await Company.findOne({ companyId });
-      if (!company) {
-        return res.status(404).json({ success: false, message: 'Company not found' });
-      }
-      query.companyId = company._id;
+    const authScope = await resolveAuthorizedCompanyId(req.user, req.params.companyId);
+    if (authScope.forbidden) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied to this company email configuration'
+      });
+    }
+    if (authScope.notFound || !authScope.companyObjectId) {
+      return res.status(404).json({ success: false, message: 'Company not found' });
     }
 
-    const config = await CompanyEmailConfig.findOne(query);
+    let configQuery = CompanyEmailConfig.findOne({ companyId: authScope.companyObjectId });
+    if (!req.user?.isSuperAdmin) {
+      configQuery = configQuery.select('-auth.pass');
+    }
+    const config = await configQuery;
     if (!config) {
       return res.status(404).json({
         success: false,
@@ -107,7 +111,7 @@ router.get('/company/:companyId', authenticate, async (req: Request, res: Respon
       });
     }
 
-    // Return full config (needed for edit); frontend should not log auth.pass
+    // Return full config for SuperAdmin edit; sensitive pass masked/excluded for non-SuperAdmin
     res.json({
       success: true,
       data: config
@@ -380,14 +384,14 @@ router.post('/company/:companyId/send-test', authenticate, requireSuperAdmin, as
  */
 router.get('/company/:companyId/templates', authenticate, async (req: Request, res: Response) => {
   try {
-    const { companyId } = req.params;
-    const query: any = mongoose.Types.ObjectId.isValid(companyId)
-      ? { companyId: new mongoose.Types.ObjectId(companyId) }
-      : { companyId: (await Company.findOne({ companyId }))?._id };
-    if (!query.companyId) {
+    const authScope = await resolveAuthorizedCompanyId(req.user, req.params.companyId);
+    if (authScope.forbidden) {
+      return res.status(403).json({ success: false, message: 'Access denied to this company email templates' });
+    }
+    if (authScope.notFound || !authScope.companyObjectId) {
       return res.status(404).json({ success: false, message: 'Company not found' });
     }
-    const templates = await CompanyEmailTemplate.find(query);
+    const templates = await CompanyEmailTemplate.find({ companyId: authScope.companyObjectId });
     const byKey: Record<string, any> = {};
     templates.forEach((t: { templateKey: string; subject: string; htmlBody: string; textBody?: string; isActive: boolean }) => {
       byKey[t.templateKey] = { subject: t.subject, htmlBody: t.htmlBody, textBody: t.textBody, isActive: t.isActive };

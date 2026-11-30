@@ -45,6 +45,11 @@ export const AVAILABLE_MODULES: ModuleConfig[] = [
     name: '📧 Email Notifications', 
     description: 'Send email notifications for status updates, assignments, and important events' 
   },
+  { 
+    id: Module.VOICE_CALL, 
+    name: '📞 AI Voice Calls (IVR)', 
+    description: 'Automated outbound Plivo IVR voice calls with company-specific scripts, voices & keypad actions' 
+  },
   
   // ========================================
   // ADVANCED FEATURES

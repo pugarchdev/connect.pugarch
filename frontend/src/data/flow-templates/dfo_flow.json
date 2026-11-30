@@ -1,0 +1,176 @@
+{
+  "metadata": {
+    "name": "East Bhanupratappur Forest Division Hindi Flow",
+    "description": "WhatsApp Citizen Helpdesk for East Bhanupratappur Forest Division - Hindi Only.",
+    "companyId": "CMP000002",
+    "version": 2,
+    "isActive": true
+  },
+  "settings": {
+    "sessionTimeout": 30,
+    "errorFallbackMessage": "⚠️ क्षमा करें, मुझे समझ नहीं आया। कृपया मेनू विकल्पों का उपयोग करें या फिर से शुरू करने के लिए 'start' टाइप करें।",
+    "enableTypingIndicator": true,
+    "commands": {
+      "stop": {
+        "keywords": ["stop", "end", "exit", "quit", "बंद करें", "रोको"],
+        "clearSession": true,
+        "responses": {
+          "hi": "🛑 *सत्र समाप्त*\n\nपूर्व भानुप्रतापपुर वनमंडल हेल्पडेस्क का उपयोग करने के लिए धन्यवाद।\n\nदोबारा शुरू करने के लिए *Hi* टाइप करें। 🙏"
+        }
+      },
+      "restart": {
+        "keywords": ["restart", "start", "फिर से शुरू", "पुनः शुरू"],
+        "clearSession": true,
+        "restartFlow": true,
+        "responses": {
+          "hi": "🔄 *पुनः शुरुआत...*\n\nचलिए फिर से शुरू करते हैं!"
+        }
+      }
+    },
+    "fallback": {
+      "button": {
+        "maxAttempts": 3,
+        "resendStepOnFallback": true,
+        "messages": {
+          "hi": "⚠️ *अमान्य चयन।*\n\nजारी रखने के लिए ऊपर दिए गए बटनों में से किसी एक पर टैप करें।"
+        }
+      },
+      "list": {
+        "maxAttempts": 3,
+        "resendStepOnFallback": true,
+        "messages": {
+          "hi": "⚠️ *अमान्य चयन।*\n\nमेनू खोलकर विकल्प चुनने के लिए *चुनें* बटन पर टैप करें।"
+        }
+      },
+      "input": {
+        "maxAttempts": 3,
+        "messages": {
+          "hi": "⚠️ *अमान्य इनपुट।*\n\nजारी रखने के लिए आवश्यक जानकारी प्रदान करें।"
+        }
+      }
+    }
+  },
+  "translations": {
+    "hi": {
+      "welcome": "पूर्व भानुप्रतापपुर वनमंडल व्हाट्सएप हेल्पडेस्क",
+      "success": "✅ सूचना सफलतापूर्वक दर्ज कर ली गई है।"
+    }
+  },
+  "nodes": [
+    {
+      "id": "start_node",
+      "type": "start",
+      "position": { "x": 0, "y": 0 },
+      "data": {
+        "label": "प्रारंभ",
+        "trigger": "start",
+        "triggerType": "keyword"
+      }
+    },
+    {
+      "id": "intro_list_hi",
+      "type": "listMessage",
+      "position": { "x": 300, "y": 0 },
+      "data": {
+        "label": "1. परिचय एवं प्रकार",
+        "messageHeader": "🌲 पूर्व भानुप्रतापपुर वनमंडल",
+        "messageText": "नमस्ते! पूर्व भानुप्रतापपुर वनमंडल व्हाट्सएप हेल्पडेस्क में आपका स्वागत है।\n\nकृपया जिस घटना की आप सूचना देना चाहते हैं, उसका चयन करें:",
+        "buttonText": "सूचना का प्रकार चुनें",
+        "saveToField": "category",
+        "sections": [
+          {
+            "title": "मुख्य श्रेणियां",
+            "rows": [
+              { "id": "वनाग्नि (जंगल की आग)", "title": "🔥 वनाग्नि (जंगल की आग)", "description": "आग की सूचना दें" },
+              { "id": "वन्यजीव संरक्षण", "title": "🐾 वन्यजीव संरक्षण", "description": "वन्यजीव संबंधी घटना" },
+              { "id": "वन भूमि अतिक्रमण", "title": "🧱 वन भूमि अतिक्रमण", "description": "अवैध कब्जे की सूचना" },
+              { "id": "अवैध पातन (कटाई)", "title": "🪓 अवैध पातन (कटाई)", "description": "वृक्षों की अवैध कटाई" },
+              { "id": "अवैध परिवहन", "title": "🚚 अवैध परिवहन", "description": "वन उपज का अवैध परिवहन" },
+              { "id": "अन्य मामले", "title": "📂 अन्य मामले", "description": "अन्य महत्वपूर्ण सूचना" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "name_input_hi",
+      "type": "userInput",
+      "position": { "x": 600, "y": 0 },
+      "data": {
+        "label": "2. नाम दर्ज करें",
+        "messageText": "👤 सूचना दर्ज करने वाले का नाम लिखें:",
+        "inputType": "text",
+        "saveToField": "citizenName",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "location_prompt_hi",
+      "type": "buttonMessage",
+      "position": { "x": 900, "y": 0 },
+      "data": {
+        "label": "3. स्थान बटन",
+        "messageText": "📍 *स्थान साझा करना*\n\nसूचना की सटीकता के लिए कृपया घटना स्थल का स्थान साझा करें। नीचे दिए गए बटन पर टैप करें और फिर पिन साझा करें।",
+        "buttons": [
+          { "id": "btn_share_loc", "text": "📍 स्थान साझा करें", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "location_input_hi",
+      "type": "userInput",
+      "position": { "x": 1050, "y": 200 },
+      "data": {
+        "label": "3.5 स्थान साझा करें",
+        "messageText": "👇 अब अपना *Location Pin* साझा करें:\n\n(पेपरक्लिप 📎 आइकन -> 'स्थान' -> 'अपना वर्तमान स्थान भेजें' चुनें)",
+        "inputType": "location",
+        "saveToField": "location",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "evidence_input_hi",
+      "type": "userInput",
+      "position": { "x": 1200, "y": 0 },
+      "data": {
+        "label": "4. फोटो एवं विवरण",
+        "messageText": "📸 कृपया घटना की एक फोटो भेजें और साथ ही संक्षिप्त विवरण (Description) लिखें:\n\n(आप फोटो के साथ कैप्शन में विवरण लिख सकते हैं)",
+        "inputType": "file",
+        "saveToField": "attachmentUrl",
+        "validation": { "allowedTypes": ["image/jpeg", "image/png"], "required": true }
+      }
+    },
+    {
+      "id": "grv_confirm_hi",
+      "type": "buttonMessage",
+      "position": { "x": 1500, "y": 0 },
+      "data": {
+        "label": "पुष्टि करें",
+        "messageText": "📋 *सूचना की पुष्टि (Verification)*\n\n👤 *नाम:* {citizenName}\n📂 *श्रेणी:* {category}\n📍 *स्थान:* प्राप्त हुआ ✅\n📸 *साक्ष्य:* संलग्न ✅\n\nक्या आप इस सूचना को वनमंडल कार्यालय प्रेषित करना चाहते हैं? प्रेषित करने के बाद आपको एक संदर्भ संख्या प्राप्त होगी।",
+        "buttons": [
+          { "id": "confirm_yes", "text": "✅ हाँ, प्रेषित करें", "type": "quick_reply" },
+          { "id": "confirm_no", "text": "❌ सुधार/निरस्त करें", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_success_hi",
+      "type": "textMessage",
+      "position": { "x": 1800, "y": 0 },
+      "data": {
+        "label": "सफलता",
+        "messageText": "✅ *आपकी सूचना सफलतापूर्वक दर्ज कर ली गई है*\n\n🎫 *संदर्भ संख्या:* EBF-{grievanceId}\n🌲 *परिक्षेत्र:* {forest_range}\n🌿 *बीट:* {forest_beat}\n📍 *कक्ष क्रमांक:* {forest_compartment}\n\nआपकी सूचना संबंधित क्षेत्र के सभी बीट अधिकारियों को प्रेषित कर दी गई है। आपका सहयोग सराहनीय है।"
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start_node", "target": "intro_list_hi", "type": "smoothstep" },
+    { "id": "e2", "source": "intro_list_hi", "target": "name_input_hi", "type": "smoothstep" },
+    { "id": "e3", "source": "name_input_hi", "target": "location_prompt_hi", "type": "smoothstep" },
+    { "id": "e3_5", "source": "location_prompt_hi", "target": "location_input_hi", "type": "smoothstep" },
+    { "id": "e4", "source": "location_input_hi", "target": "evidence_input_hi", "type": "smoothstep" },
+    { "id": "e5", "source": "evidence_input_hi", "target": "grv_confirm_hi", "type": "smoothstep" },
+    { "id": "e6", "source": "grv_confirm_hi", "target": "grv_success_hi", "sourceHandle": "confirm_yes", "type": "smoothstep" },
+    { "id": "e7", "source": "grv_confirm_hi", "target": "intro_list_hi", "sourceHandle": "confirm_no", "type": "smoothstep" }
+  ]
+}

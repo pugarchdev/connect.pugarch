@@ -75,6 +75,7 @@ export enum Module {
   // Notification & Communication Modules
   AUTO_NOTIFICATION = 'AUTO_NOTIFICATION',                    // Auto-notify department heads on creation
   EMAIL_NOTIFICATION = 'EMAIL_NOTIFICATION',                  // Email notifications for status/assignment updates
+  VOICE_CALL = 'VOICE_CALL',                                  // Outbound AI Voice Calls & IVR per company
   
   // Advanced Features
   REPORT_DOWNLOAD = 'REPORT_DOWNLOAD',                        // Download reports from external PHP APIs

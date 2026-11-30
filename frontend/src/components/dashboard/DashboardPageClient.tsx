@@ -720,9 +720,9 @@ function DashboardPageClientContent() {
       };
     }
   }, [authUser, fetchNotifications, fetchUnreadCount, scopedCompanyId]);
-  const dashboardTenantConfig = getDashboardTenantConfig(scopedCompanyId, company?.name);
+  const dashboardTenantConfig = getDashboardTenantConfig(scopedCompanyId, company?.name, company);
   const isJharsugudaCompany = dashboardTenantConfig.isCollectorateJharsuguda;
-  const canSendOverdueReminder = isJharsugudaCompany && isCompanyAdminRole;
+  const canSendOverdueReminder = dashboardTenantConfig.allowOverdueReminder && isCompanyAdminRole;
   const dashboardBrandTitle = dashboardTenantConfig.brandTitle;
   const dashboardBrandSubtitle = dashboardTenantConfig.brandSubtitle;
   const showDepartmentPriorityColumn =
@@ -3383,6 +3383,7 @@ function DashboardPageClientContent() {
         "flows",
         "notifications",
         "email",
+        "voice",
         "settings",
         "profile",
       ]);
@@ -3396,6 +3397,7 @@ function DashboardPageClientContent() {
         "appointments",
         "departments",
         "users",
+        "voice",
         "settings",
         "profile",
       ]);

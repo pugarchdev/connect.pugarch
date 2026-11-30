@@ -16,6 +16,9 @@ export interface Flow {
 }
 
 export const chatbotFlowApi = {
+  getAllFlows: () =>
+    apiClient.get('/chatbot-flows'),
+
   getFlows: (companyId: string) => 
     apiClient.get(`/chatbot-flows?companyId=${companyId}`),
   

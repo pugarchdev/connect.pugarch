@@ -13,14 +13,13 @@ import { sendWhatsAppMessage } from '../services/whatsappService';
 import { uploadBufferToGCS, getSignedUrl } from '../services/gcsService';
 import User from '../models/User';
 import { formatTemplateDate } from '../services/grievanceTemplateTriggerService';
+import { canCompanyAdminOverrideFrozenGrievance } from '../utils/tenantSettings';
 
 const router = express.Router();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 5 },
 });
-
-const COLLECTORATE_JHARSUGUDA_COMPANY_ID = '69ad4c6eb1ad8e405e6c0858';
 
 const uploadBufferToGCSWrapper = async (
   file: Express.Multer.File,
@@ -37,24 +36,6 @@ const uploadBufferToGCSWrapper = async (
     file.mimetype,
     folder
   );
-};
-
-const isCollectorateJharsugudaCompanyId = (companyId?: string): boolean => {
-  return String(companyId || '') === COLLECTORATE_JHARSUGUDA_COMPANY_ID;
-};
-
-const canJharsugudaCompanyAdminOverrideFrozenGrievance = (
-  currentUser: any,
-  grievance: any,
-): boolean => {
-  if (currentUser?.isSuperAdmin) return true;
-  const role = String(currentUser?.role || '').toUpperCase();
-  const isCompanyAdmin =
-    role.includes(UserRole.COMPANY_ADMIN) ||
-    currentUser?.level === 1 ||
-    !currentUser?.departmentId;
-  const grievanceCompanyId = String((grievance?.companyId as any)?._id || grievance?.companyId || '');
-  return isCompanyAdmin && isCollectorateJharsugudaCompanyId(grievanceCompanyId);
 };
 
 // All routes require database connection and authentication
@@ -145,7 +126,7 @@ router.put('/grievance/:id', requirePermission(Permission.STATUS_CHANGE_GRIEVANC
 
     // Prevent updates to resolved/rejected grievances (frozen)
     const oldStatus = grievance.status;
-    const canOverrideFrozenGrievance = canJharsugudaCompanyAdminOverrideFrozenGrievance(currentUser, grievance);
+    const canOverrideFrozenGrievance = canCompanyAdminOverrideFrozenGrievance(currentUser, grievance);
     if ((oldStatus === GrievanceStatus.RESOLVED || oldStatus === GrievanceStatus.REJECTED) && !canOverrideFrozenGrievance) {
       return res.status(403).json({
         success: false,

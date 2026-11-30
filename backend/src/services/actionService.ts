@@ -456,6 +456,7 @@ export class ActionService {
       const notifications = [];
 
       const { notifyDepartmentAdminOnCreation } = await import('./notificationService');
+      const { triggerCitizenGrievanceVoiceCall } = await import('./voiceHubService');
 
       notifications.push(notifyDepartmentAdminOnCreation({
         ...notificationData,
@@ -463,24 +464,30 @@ export class ActionService {
         action: 'created',
       }));
 
-
-
-      Promise.allSettled(notifications)
-        .then((notificationResults) => {
-          const failedNotifications = notificationResults.filter(
-            (result) => result.status === 'rejected'
-          ) as PromiseRejectedResult[];
-
-          if (failedNotifications.length > 0) {
-            logger.error(
-              `⚠️ createGrievance completed but ${failedNotifications.length} notification task(s) failed.`,
-              failedNotifications.map((item) => item.reason)
-            );
-          }
+      notifications.push(
+        triggerCitizenGrievanceVoiceCall({
+          grievance,
+          departmentName: notificationData.departmentName,
+          subDepartmentName: notificationData.subDepartmentName,
+          language: notificationData.language,
+        }).catch((err) => {
+          logger.error('⚠️ [VoiceHub] Citizen voice call failed in ActionService:', err);
         })
-        .catch((error) => {
-          logger.error('⚠️ createGrievance background notification error:', error);
-        });
+      );
+
+
+
+      const notificationResults = await Promise.allSettled(notifications);
+      const failedNotifications = notificationResults.filter(
+        (result) => result.status === 'rejected'
+      ) as PromiseRejectedResult[];
+
+      if (failedNotifications.length > 0) {
+        logger.error(
+          `⚠️ createGrievance completed but ${failedNotifications.length} notification task(s) failed.`,
+          failedNotifications.map((item) => item.reason)
+        );
+      }
     } catch (error) {
       logger.error('❌ Error in createGrievance action:', error);
       throw error;

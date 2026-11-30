@@ -303,7 +303,8 @@ export async function triggerCitizenTemplate(options: {
 
   return sendWhatsAppTemplate(company, normalizedPhone, options.template, safePayload, language, options.mediaUrl, undefined, {
     recipientType: 'CITIZEN',
-    allowUnsubscribed: !options.requireNotificationConsent
+    allowUnsubscribed: !options.requireNotificationConsent,
+    requireConsent: options.requireNotificationConsent === false ? false : undefined
   });
 }
 
@@ -357,9 +358,10 @@ export async function triggerCitizenStatusTemplate(options: {
     );
 
     // 3. Send the Status Template (Text-only)
+    let textSendResult: { success?: boolean; error?: string } = { success: false };
     try {
       console.log(`📡 [Status Update] Sending template "${templateName}" to ${options.citizenPhone} for grievance ${options.grievanceId}`);
-      await triggerCitizenTemplate({
+      textSendResult = await triggerCitizenTemplate({
         template: templateName,
         companyId: options.companyId,
         citizenPhone: options.citizenPhone,
@@ -367,8 +369,13 @@ export async function triggerCitizenStatusTemplate(options: {
         values,
         requireNotificationConsent: options.requireNotificationConsent
       });
-      console.log(`✅ [Status Update] Text template "${templateName}" sent successfully to ${options.citizenPhone}`);
+      if (textSendResult?.success === false) {
+        logger.error(`⚠️ [Citizen Notification] Status text template failed: ${textSendResult.error || 'Unknown error'}. Proceeding to media...`);
+      } else {
+        console.log(`✅ [Status Update] Text template "${templateName}" sent successfully to ${options.citizenPhone}`);
+      }
     } catch (templateErr: any) {
+      textSendResult = { success: false, error: templateErr?.message || 'Status template failed' };
       logger.error(`⚠️ [Citizen Notification] Status text template failed: ${templateErr.message}. Proceeding to media...`);
     }
 
@@ -386,6 +393,11 @@ export async function triggerCitizenStatusTemplate(options: {
         { allowUnsubscribed: true }
       ).catch(err => logger.error(`❌ [Citizen Media] Sequential send failed: ${err.message}`));
     }
+
+    return {
+      success: Boolean(textSendResult?.success),
+      error: textSendResult?.error,
+    };
   } catch (error: any) {
     logger.error(`❌ triggerCitizenStatusTemplate failed: ${error.message}`);
     throw error;

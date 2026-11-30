@@ -50,3 +50,47 @@ export interface SendTemplatePayload {
   parameters: string[];
   language: string;
 }
+
+export interface ProvisionTemplatePayload {
+  companyId: string;
+  language?: string;
+  includeOtp?: boolean;
+  includeMedia?: boolean;
+  dryRun?: boolean;
+  dashboardUrl?: string;
+}
+
+export interface ProvisionItemResult {
+  name: string;
+  language: string;
+  category: string;
+  status: "CREATED" | "SKIPPED_EXISTS" | "SKIPPED_NO_SAMPLE" | "DRY_RUN" | "FAILED";
+  metaStatus?: string;
+  metaTemplateId?: string;
+  reason?: string;
+}
+
+export interface ProvisionTemplateResult {
+  companyId: string;
+  companyName: string;
+  businessAccountId: string;
+  dryRun: boolean;
+  summary: {
+    created: number;
+    skipped: number;
+    failed: number;
+  };
+  results: ProvisionItemResult[];
+  syncResult?: {
+    fetchedCount: number;
+    upsertedCount: number;
+    deactivatedCount: number;
+    autoMappedCount: number;
+  };
+}
+
+export interface ProvisionTemplateResponse {
+  success: boolean;
+  data: ProvisionTemplateResult;
+  message?: string;
+}

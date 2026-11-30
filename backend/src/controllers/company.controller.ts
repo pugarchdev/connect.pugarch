@@ -4,6 +4,7 @@ import Company from '../models/Company';
 import User from '../models/User';
 import { logUserAction } from '../utils/auditLogger';
 import { AuditAction } from '../config/constants';
+import { hasCompanyAccess } from '../utils/accessControl';
 
 const ALLOWED_LANGUAGES = ['en', 'hi', 'or', 'mr'] as const;
 
@@ -164,6 +165,8 @@ export const create = async (req: Request, res: Response) => {
       showDepartmentPriorityColumn,
       selectedLanguages,
       theme,
+      branding,
+      settings,
       admin // Admin user data
     } = req.body;
 
@@ -241,6 +244,8 @@ export const create = async (req: Request, res: Response) => {
         primaryColor: '#0f4c81',
         secondaryColor: '#1a73e8'
       },
+      ...(branding ? { branding } : {}),
+      ...(settings ? { settings } : {}),
       isSuspended: false
     });
 
@@ -473,6 +478,13 @@ export const updateMe = async (req: Request, res: Response) => {
 
 export const getById = async (req: Request, res: Response) => {
   try {
+    if (!hasCompanyAccess(req.user, req.params.id)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied to this company'
+      });
+    }
+
     const company = await Company.findById(req.params.id);
 
     if (!company) {
@@ -534,9 +546,11 @@ export const update = async (req: Request, res: Response) => {
       try {
         const Role = (await import('../models/Role')).default;
         const adminRole = await Role.findOne({ 
-          companyId: company._id, 
-          isSystem: true, 
-          name: 'Company Administrator' 
+          companyId: company._id,
+          $or: [
+            { level: 1 },
+            { name: { $regex: /^Company Administrator/i } }
+          ]
         });
 
         if (adminRole) {

@@ -13,6 +13,7 @@ import {
   Search,
   Trash2,
   Edit2,
+  PhoneCall,
   Shield,
   RefreshCw,
   CheckSquare,
@@ -30,6 +31,8 @@ import toast from "react-hot-toast";
 import { formatTo10Digits } from "@/lib/utils/phoneUtils";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import WhatsAppConfigTab from "@/components/superadmin/drilldown/tabs/WhatsAppConfigTab";
+import VoiceConfigTab from "@/components/superadmin/drilldown/tabs/VoiceConfigTab";
+import { apiClient } from "@/lib/api/client";
 import { CompanyProvider } from "@/contexts/CompanyContext";
 
 interface CompanyTabContentProps {
@@ -80,6 +83,9 @@ const CompanyTabContent: React.FC<CompanyTabContentProps> = ({
   const [showBulkConfirm, setShowBulkConfirm] = useState(false);
   const [showWAConfigDialog, setShowWAConfigDialog] = useState(false);
   const [waConfigCompanyId, setWaConfigCompanyId] = useState<string | null>(null);
+  const [showVoiceConfigDialog, setShowVoiceConfigDialog] = useState(false);
+  const [voiceConfigCompanyId, setVoiceConfigCompanyId] = useState<string | null>(null);
+  const [bulkVoiceUpdating, setBulkVoiceUpdating] = useState(false);
   const [showRolesDialog, setShowRolesDialog] = useState(false);
   const [rolesCompanyId, setRolesCompanyId] = useState<string | null>(null);
 
@@ -124,6 +130,25 @@ const CompanyTabContent: React.FC<CompanyTabContentProps> = ({
     onRefresh?.();
   };
 
+  const handleBulkVoiceToggle = async (enabled: boolean, allCompanies = false) => {
+    setBulkVoiceUpdating(true);
+    try {
+      const res = await apiClient.post("/voice-config/bulk-toggle", {
+        enabled,
+        ...(allCompanies ? { allCompanies: true } : { companyIds: Array.from(selectedIds) }),
+      });
+      if (res.success) {
+        toast.success(res.message || `Voice AI ${enabled ? "enabled" : "disabled"}`);
+        if (!allCompanies) setSelectedIds(new Set());
+        onRefresh?.();
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update Voice AI status");
+    } finally {
+      setBulkVoiceUpdating(false);
+    }
+  };
+
   return (
     <Card className="rounded-xl border border-slate-200 shadow-sm overflow-visible bg-white">
       <CardHeader className="bg-slate-900 border-0 px-4 sm:px-5 py-3 sm:py-4">
@@ -159,6 +184,17 @@ const CompanyTabContent: React.FC<CompanyTabContentProps> = ({
             >
               <Plus className="w-3 h-3 mr-1 sm:mr-1.5" />
               Add Org<span className="hidden sm:inline">anization</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={bulkVoiceUpdating}
+              onClick={() => void handleBulkVoiceToggle(true, true)}
+              title="Enable Voice AI for all organizations"
+              className="h-8 px-2.5 text-[11px] font-bold uppercase tracking-wider bg-white/10 hover:bg-white/20 text-white border-white/20 rounded-lg shrink-0"
+            >
+              <PhoneCall className="w-3.5 h-3.5 sm:mr-1.5" />
+              <span className="hidden sm:inline">Enable Voice (All)</span>
             </Button>
           </div>
         </div>
@@ -230,7 +266,26 @@ const CompanyTabContent: React.FC<CompanyTabContentProps> = ({
                 {selectedIds.size} selected
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={bulkVoiceUpdating}
+                onClick={() => void handleBulkVoiceToggle(true, false)}
+                className="h-7 text-[12px] font-bold uppercase tracking-wider border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+              >
+                <PhoneCall className="w-3 h-3 mr-1" />
+                Enable Voice AI
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={bulkVoiceUpdating}
+                onClick={() => void handleBulkVoiceToggle(false, false)}
+                className="h-7 text-[12px] font-bold uppercase tracking-wider border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"
+              >
+                Disable Voice AI
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -425,6 +480,18 @@ const CompanyTabContent: React.FC<CompanyTabContentProps> = ({
                           <Button
                             variant="ghost"
                             size="sm"
+                            onClick={() => {
+                              setVoiceConfigCompanyId(company._id);
+                              setShowVoiceConfigDialog(true);
+                            }}
+                            className="h-8 w-8 p-0 text-slate-400 hover:text-violet-600 hover:bg-violet-50 rounded-lg"
+                            title="Voice AI Configuration"
+                          >
+                            <PhoneCall className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             onClick={() => handleEditCompany(company)}
                             className="h-8 w-8 p-0 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"
                           >
@@ -490,6 +557,26 @@ const CompanyTabContent: React.FC<CompanyTabContentProps> = ({
             {waConfigCompanyId && (
               <CompanyProvider companyId={waConfigCompanyId}>
                 <WhatsAppConfigTab companyId={waConfigCompanyId} />
+              </CompanyProvider>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showVoiceConfigDialog} onOpenChange={setShowVoiceConfigDialog}>
+        <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto p-0 border-0 bg-slate-50">
+          <DialogHeader className="p-6 bg-slate-900 border-b border-slate-800 sticky top-0 z-10 rounded-t-lg">
+            <DialogTitle className="text-lg font-black text-white uppercase tracking-widest flex items-center gap-3">
+              <div className="w-10 h-10 bg-violet-500/15 rounded-xl flex items-center justify-center border border-violet-500/30 shadow-inner">
+                <PhoneCall className="w-5 h-5 text-violet-300" />
+              </div>
+              AI Voice &amp; IVR Configuration
+            </DialogTitle>
+          </DialogHeader>
+          <div className="p-6">
+            {voiceConfigCompanyId && (
+              <CompanyProvider companyId={voiceConfigCompanyId}>
+                <VoiceConfigTab companyId={voiceConfigCompanyId} />
               </CompanyProvider>
             )}
           </div>

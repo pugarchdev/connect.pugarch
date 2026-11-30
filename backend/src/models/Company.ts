@@ -36,6 +36,22 @@ export interface ICompany extends Document {
   slaSettings?: {
     defaultSlaHours: number;
   };
+  branding?: {
+    brandTitle?: string;
+    brandSubtitle?: string;
+    adminTitle?: string;
+    localizedBrandNames?: {
+      en?: string;
+      hi?: string;
+      or?: string;
+      mr?: string;
+    };
+  };
+  settings?: {
+    allowAdminOverrideFrozenGrievances?: boolean;
+    preferLocalizedGrievanceConfirmation?: boolean;
+    allowOverdueReminder?: boolean;
+  };
   isActive: boolean;
   isSuspended: boolean;
   permissionsVersion: number;
@@ -151,6 +167,22 @@ const CompanySchema: Schema = new Schema(
         type: Number,
         default: 120 // Default 5 days
       }
+    },
+    branding: {
+      brandTitle: { type: String, trim: true },
+      brandSubtitle: { type: String, trim: true },
+      adminTitle: { type: String, trim: true },
+      localizedBrandNames: {
+        en: { type: String, trim: true },
+        hi: { type: String, trim: true },
+        or: { type: String, trim: true },
+        mr: { type: String, trim: true }
+      }
+    },
+    settings: {
+      allowAdminOverrideFrozenGrievances: { type: Boolean },
+      preferLocalizedGrievanceConfirmation: { type: Boolean },
+      allowOverdueReminder: { type: Boolean }
     },
     isActive: {
       type: Boolean,

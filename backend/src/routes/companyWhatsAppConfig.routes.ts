@@ -5,6 +5,8 @@ import CompanyWhatsAppTemplate from '../models/CompanyWhatsAppTemplate';
 import { FlowCacheService } from '../services/flowCacheService';
 import { authenticate } from '../middleware/auth';
 import { requireSuperAdmin } from '../middleware/rbac';
+import { resolveAuthorizedCompanyId } from '../utils/accessControl';
+import { provisionDefaultTemplatesForCompany, ProvisionTemplateOptions } from '../services/whatsappTemplateProvisionService';
 import {
   META_GRIEVANCE_CMD_STOP,
   META_GRIEVANCE_CMD_RESTART,
@@ -93,6 +95,52 @@ const normalizeTemplateMessage = (baseKey: string, lang: TemplateLanguage, messa
 
 const router = express.Router();
 
+const CONFIG_INTERNAL_FIELDS = [
+  '_id', 'createdAt', 'updatedAt', '__v', 'createdBy',
+  'stats', 'isVerified', 'verifiedAt', 'autoProvisionTemplates', 'provisionOptions'
+];
+
+function sanitizeConfigPayload(body: Record<string, any>, excludeCompanyId: boolean): Record<string, any> {
+  const sanitized = { ...body };
+  CONFIG_INTERNAL_FIELDS.forEach((field) => delete sanitized[field]);
+  if (excludeCompanyId) {
+    delete sanitized.companyId;
+  }
+  if (Array.isArray(sanitized.activeFlows)) {
+    sanitized.activeFlows = sanitized.activeFlows.map((flow: any) => {
+      if (flow.flowId && typeof flow.flowId === 'object' && flow.flowId._id) {
+        return { ...flow, flowId: flow.flowId._id };
+      }
+      return flow;
+    });
+  }
+  return sanitized;
+}
+
+async function maybeAutoProvisionTemplates(
+  config: any,
+  body: { autoProvisionTemplates?: boolean; provisionOptions?: ProvisionTemplateOptions }
+): Promise<Record<string, any> | undefined> {
+  if (!body?.autoProvisionTemplates) return undefined;
+  if (!config?.isActive || !config?.businessAccountId || !config?.accessToken) {
+    return {
+      attempted: false,
+      success: false,
+      error: 'Active config with WABA ID and Access Token is required for auto-provisioning.'
+    };
+  }
+  try {
+    const result = await provisionDefaultTemplatesForCompany(config.companyId, body.provisionOptions || {});
+    return { attempted: true, success: true, data: result };
+  } catch (err: any) {
+    return {
+      attempted: true,
+      success: false,
+      error: err?.message || 'Meta template provisioning failed'
+    };
+  }
+}
+
 /**
  * @route   GET /api/whatsapp-config
  * @desc    Get all WhatsApp configurations (superadmin only)
@@ -125,28 +173,26 @@ router.get('/', authenticate, requireSuperAdmin, async (req: Request, res: Respo
  */
 router.get('/company/:companyId', authenticate, async (req: Request, res: Response) => {
   try {
-    const { companyId } = req.params;
-    
-    // Convert to ObjectId if it's a valid ObjectId string
-    let query: any = {};
-    if (mongoose.Types.ObjectId.isValid(companyId)) {
-      query.companyId = new mongoose.Types.ObjectId(companyId);
-    } else {
-      // If not a valid ObjectId, try to find company by companyId string first
-      const Company = (await import('../models/Company')).default;
-      const company = await Company.findOne({ companyId: companyId });
-      if (company) {
-        query.companyId = company._id;
-      } else {
-        return res.status(404).json({
-          success: false,
-          message: 'Company not found'
-        });
-      }
+    const authScope = await resolveAuthorizedCompanyId(req.user, req.params.companyId);
+    if (authScope.forbidden) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied to this company WhatsApp configuration'
+      });
     }
-    
-    const config = await CompanyWhatsAppConfig.findOne(query)
+    if (authScope.notFound || !authScope.companyObjectId) {
+      return res.status(404).json({
+        success: false,
+        message: 'Company not found'
+      });
+    }
+
+    let configQuery = CompanyWhatsAppConfig.findOne({ companyId: authScope.companyObjectId })
       .populate('activeFlows.flowId', 'flowName flowType isActive');
+    if (!req.user?.isSuperAdmin) {
+      configQuery = configQuery.select('-accessToken -verifyToken -webhookSecret -appSecret');
+    }
+    const config = await configQuery;
 
     if (!config) {
       return res.status(404).json({
@@ -171,10 +217,10 @@ router.get('/company/:companyId', authenticate, async (req: Request, res: Respon
 
 /**
  * @route   GET /api/whatsapp-config/phone/:phoneNumberId
- * @desc    Get WhatsApp config by phone number ID (for webhook routing)
- * @access  Public (used by webhook)
+ * @desc    Get WhatsApp config by phone number ID (SuperAdmin only)
+ * @access  Private/SuperAdmin
  */
-router.get('/phone/:phoneNumberId', async (req: Request, res: Response) => {
+router.get('/phone/:phoneNumberId', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
   try {
     const config = await CompanyWhatsAppConfig.findOne({ 
       phoneNumberId: req.params.phoneNumberId,
@@ -249,28 +295,19 @@ router.post('/', authenticate, requireSuperAdmin, async (req: Request, res: Resp
 
       
       // Sanitized update
-      const updateData = { ...req.body };
-      const internalFields = ['_id', 'companyId', 'createdAt', 'updatedAt', '__v', 'createdBy', 'stats', 'isVerified', 'verifiedAt'];
-      internalFields.forEach(field => delete (updateData as any)[field]);
-
-      // Handle populated activeFlows
-      if (Array.isArray(updateData.activeFlows)) {
-        updateData.activeFlows = updateData.activeFlows.map((flow: any) => {
-          if (flow.flowId && typeof flow.flowId === 'object' && flow.flowId._id) {
-            return { ...flow, flowId: flow.flowId._id };
-          }
-          return flow;
-        });
-      }
+      const updateData = sanitizeConfigPayload(req.body, true);
       
       Object.assign(existing, updateData);
       existing.updatedBy = user._id;
       await existing.save();
 
+      const templateProvisioning = await maybeAutoProvisionTemplates(existing, req.body);
+
       return res.json({
         success: true,
         message: 'WhatsApp configuration updated successfully',
-        data: existing
+        data: existing,
+        ...(templateProvisioning ? { templateProvisioning } : {})
       });
     }
 
@@ -296,19 +333,7 @@ router.post('/', authenticate, requireSuperAdmin, async (req: Request, res: Resp
     }
 
     // Sanitized create data
-    const createData = { ...req.body };
-    const internalFields = ['_id', 'createdAt', 'updatedAt', '__v', 'stats', 'isVerified', 'verifiedAt'];
-    internalFields.forEach(field => delete (createData as any)[field]);
-
-    // Handle populated activeFlows
-    if (Array.isArray(createData.activeFlows)) {
-      createData.activeFlows = createData.activeFlows.map((flow: any) => {
-        if (flow.flowId && typeof flow.flowId === 'object' && flow.flowId._id) {
-          return { ...flow, flowId: flow.flowId._id };
-        }
-        return flow;
-      });
-    }
+    const createData = sanitizeConfigPayload(req.body, false);
 
     // Create new config
     const config = await CompanyWhatsAppConfig.create({
@@ -316,10 +341,13 @@ router.post('/', authenticate, requireSuperAdmin, async (req: Request, res: Resp
       createdBy: user._id
     });
 
+    const templateProvisioning = await maybeAutoProvisionTemplates(config, req.body);
+
     res.status(201).json({
       success: true,
       message: 'WhatsApp configuration created successfully',
-      data: config
+      data: config,
+      ...(templateProvisioning ? { templateProvisioning } : {})
     });
   } catch (error: any) {
     console.error('❌ Error saving WhatsApp config:', error);
@@ -375,19 +403,7 @@ router.put('/:id', authenticate, requireSuperAdmin, async (req: Request, res: Re
     }
 
     // Sanitized update
-    const updateData = { ...req.body };
-    const internalFields = ['_id', 'companyId', 'createdAt', 'updatedAt', '__v', 'createdBy', 'stats', 'isVerified', 'verifiedAt'];
-    internalFields.forEach(field => delete (updateData as any)[field]);
-
-    // Handle populated activeFlows
-    if (Array.isArray(updateData.activeFlows)) {
-      updateData.activeFlows = updateData.activeFlows.map((flow: any) => {
-        if (flow.flowId && typeof flow.flowId === 'object' && flow.flowId._id) {
-          return { ...flow, flowId: flow.flowId._id };
-        }
-        return flow;
-      });
-    }
+    const updateData = sanitizeConfigPayload(req.body, true);
 
     Object.assign(config, updateData);
     config.updatedBy = user._id;
@@ -395,10 +411,13 @@ router.put('/:id', authenticate, requireSuperAdmin, async (req: Request, res: Re
     await config.save();
     await FlowCacheService.invalidateCompanyCache(config.companyId.toString());
 
+    const templateProvisioning = await maybeAutoProvisionTemplates(config, req.body);
+
     res.json({
       success: true,
       message: 'WhatsApp configuration updated successfully',
-      data: config
+      data: config,
+      ...(templateProvisioning ? { templateProvisioning } : {})
     });
   } catch (error: any) {
     console.error('❌ Error updating WhatsApp config:', error);
@@ -608,18 +627,17 @@ router.delete('/:id/flow/:flowId', authenticate, requireSuperAdmin, async (req: 
  */
 router.get('/company/:companyId/templates', authenticate, async (req: Request, res: Response) => {
   try {
-    const { companyId } = req.params;
-    let cid: mongoose.Types.ObjectId;
-    if (mongoose.Types.ObjectId.isValid(companyId)) {
-      cid = new mongoose.Types.ObjectId(companyId);
-    } else {
-      const Company = (await import('../models/Company')).default;
-      const company = await Company.findOne({ companyId });
-      if (!company) {
-        return res.status(404).json({ success: false, message: 'Company not found' });
-      }
-      cid = company._id;
+    const authScope = await resolveAuthorizedCompanyId(req.user, req.params.companyId);
+    if (authScope.forbidden) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied to this company WhatsApp templates'
+      });
     }
+    if (authScope.notFound || !authScope.companyObjectId) {
+      return res.status(404).json({ success: false, message: 'Company not found' });
+    }
+    const cid = authScope.companyObjectId;
 
     // Fetch all saved templates for this company
     const saved = await CompanyWhatsAppTemplate.find({ companyId: cid });

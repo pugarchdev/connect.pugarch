@@ -2,10 +2,12 @@ import express, { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { requireDatabaseConnection } from '../middleware/dbConnection';
 import Grievance from '../models/Grievance';
+import CompanyVoiceConfig, { type VoiceTriggerKey } from '../models/CompanyVoiceConfig';
 import User from '../models/User';
 import { logger } from '../config/logger';
 import {
   getAdminRecipients,
+  triggerCitizenStatusTemplate,
   triggerGrievanceEvent,
 } from '../services/grievanceTemplateTriggerService';
 import { getHierarchicalDepartmentAdmins } from '../services/notificationService';
@@ -38,7 +40,7 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
     const signature = req.header('x-voicehub-signature');
     const rawPayload = req.rawBody ?? JSON.stringify(req.body ?? {});
 
-    if (!verifyVoiceHubSignature(rawPayload, signature)) {
+    if (!(await verifyVoiceHubSignature(rawPayload, signature))) {
       logger.warn('[VoiceHubCallback] Rejected callback due to invalid X-VoiceHub-Signature');
       return res.status(401).json({ success: false, message: 'Invalid Voice Hub signature' });
     }
@@ -51,6 +53,10 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
     const actionPayload =
       body.actionPayload && typeof body.actionPayload === 'object' ? body.actionPayload : {};
     const metadata = body.metadata && typeof body.metadata === 'object' ? body.metadata : {};
+    const recipientRole = String(
+      metadata.recipientRole || actionPayload.recipientRole || 'OFFICER'
+    ).toUpperCase();
+    const isCitizenCall = recipientRole === 'CITIZEN';
 
     const grievanceLookupId = String(
       metadata.grievanceObjectId || body.referenceId || ''
@@ -85,17 +91,19 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
       return res.status(200).json({ ok: true, deduplicated: true, callId });
     }
 
-    // Resolve officer/admin
+    // Resolve officer/admin for officer calls (or assigned officer name for citizen status updates)
     let admin: any = null;
-    if (metadata.adminUserId && mongoose.Types.ObjectId.isValid(String(metadata.adminUserId))) {
-      admin = await User.findById(metadata.adminUserId).lean();
-    }
-    if (!admin && body.phone) {
-      const normalized = normalizePhoneNumber(body.phone);
-      admin = await User.findOne({
-        companyId: grievance.companyId,
-        $or: [{ phone: normalized }, { phone: body.phone }],
-      }).lean();
+    if (!isCitizenCall) {
+      if (metadata.adminUserId && mongoose.Types.ObjectId.isValid(String(metadata.adminUserId))) {
+        admin = await User.findById(metadata.adminUserId).lean();
+      }
+      if (!admin && body.phone) {
+        const normalized = normalizePhoneNumber(body.phone);
+        admin = await User.findOne({
+          companyId: grievance.companyId,
+          $or: [{ phone: normalized }, { phone: body.phone }],
+        }).lean();
+      }
     }
 
     const deptName = (grievance.departmentId as any)?.name || grievance.category || 'Department';
@@ -107,6 +115,7 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
         action: 'VOICE_CALL_MISSED',
         details: {
           voiceHubDedupKey: dedupKey,
+          recipientRole,
           callId,
           status: body.status,
           hangupCause: body.hangupCause,
@@ -119,21 +128,96 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
       return res.status(200).json({ ok: true, action: 'VOICE_CALL_MISSED', callId });
     }
 
-    // Plug & Play Action Dispatch (supports configured actionType or fallback digit)
+    // Resolve action type from company's trigger keypad config first, then callback payload, then default digit mapping
+    let tenantMatchedAction: string | null = null;
+    const triggerKey = metadata.triggerKey as VoiceTriggerKey | undefined;
+    if (digitPressed && triggerKey && grievance.companyId) {
+      const voiceCfg = await CompanyVoiceConfig.findOne({ companyId: grievance.companyId })
+        .select('triggers')
+        .lean();
+      const triggerRules = voiceCfg?.triggers?.[triggerKey]?.keypadActions;
+      const matched = Array.isArray(triggerRules)
+        ? triggerRules.find((r) => r.digit === digitPressed)
+        : undefined;
+      if (matched?.actionType) {
+        tenantMatchedAction = matched.actionType.toUpperCase();
+      }
+    }
+
     const resolvedAction =
+      tenantMatchedAction ||
       actionType ||
       (digitPressed === '1'
         ? 'WHATSAPP_DISPATCH'
-        : digitPressed === '2'
-          ? 'ESCALATE'
-          : digitPressed === '0'
-            ? 'OPT_OUT'
-            : 'CALLBACK_WEBHOOK');
+        : digitPressed === '2' || digitPressed === '0'
+          ? 'OPT_OUT'
+          : 'CALLBACK_WEBHOOK');
 
     if (resolvedAction === 'WHATSAPP_DISPATCH') {
+      if (isCitizenCall) {
+        const citizenTargetPhone =
+          grievance.citizenWhatsApp ||
+          grievance.citizenPhone ||
+          (body.phone ? normalizePhoneNumber(body.phone) : null);
+
+        let assignedOfficerName = 'Department Officer';
+        if (grievance.assignedTo) {
+          const assignedUser = await User.findById(grievance.assignedTo)
+            .select('firstName lastName')
+            .lean();
+          if (assignedUser) {
+            assignedOfficerName =
+              `${assignedUser.firstName || ''} ${assignedUser.lastName || ''}`.trim() ||
+              assignedOfficerName;
+          }
+        }
+
+        let statusResult: { success: boolean; error?: string } = { success: false };
+        if (citizenTargetPhone) {
+          statusResult = await triggerCitizenStatusTemplate({
+            companyId: grievance.companyId,
+            citizenPhone: citizenTargetPhone,
+            citizenName: grievance.citizenName || 'Citizen',
+            grievanceId: grievance.grievanceId,
+            departmentName: deptName,
+            subDepartmentName: subDeptName || 'N/A',
+            grievanceSummary: grievance.description,
+            status: grievance.status || 'PENDING',
+            resolvedByName: assignedOfficerName,
+            remarks: `Current status: ${grievance.status || 'PENDING'}`,
+            language: grievance.language,
+            grievance,
+            requireNotificationConsent: false,
+          });
+        }
+
+        grievance.timeline.push({
+          action: 'VOICE_CITIZEN_STATUS_SENT',
+          details: {
+            voiceHubDedupKey: dedupKey,
+            recipientRole,
+            callId,
+            digitPressed,
+            actionKey: body.actionKey,
+            sentWhatsApp: Boolean(citizenTargetPhone && statusResult.success),
+            ...(statusResult.error ? { whatsappError: statusResult.error } : {}),
+          },
+          timestamp: new Date(),
+        });
+        await grievance.save();
+
+        return res.status(200).json({
+          ok: true,
+          action: 'VOICE_CITIZEN_STATUS_SENT',
+          sentWhatsApp: Boolean(citizenTargetPhone && statusResult.success),
+          callId,
+        });
+      }
+
       const targetPhone = admin?.phone || (body.phone ? normalizePhoneNumber(body.phone) : null);
+      let resentWhatsApp = false;
       if (targetPhone && actionPayload.resendMedia !== false) {
-        await triggerGrievanceEvent({
+        const eventResults = await triggerGrievanceEvent({
           eventKey: 'GRIEVANCE_CREATED',
           companyId: grievance.companyId,
           grievance,
@@ -146,23 +230,52 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
           media: media.length > 0 ? media : undefined,
           buttonParam: 'https://sahaj.pugarch.in/',
         });
+        resentWhatsApp =
+          Array.isArray(eventResults) &&
+          eventResults.some(
+            (r: any) => r.status === 'fulfilled' && r.value?.success !== false
+          );
       }
 
       grievance.timeline.push({
         action: 'VOICE_ACKNOWLEDGED',
         details: {
           voiceHubDedupKey: dedupKey,
+          recipientRole,
           callId,
           digitPressed,
           actionKey: body.actionKey,
-          resentWhatsApp: Boolean(targetPhone),
+          resentWhatsApp,
         },
         performedBy: admin?._id,
         timestamp: new Date(),
       });
       await grievance.save();
 
-      return res.status(200).json({ ok: true, action: 'VOICE_ACKNOWLEDGED', callId });
+      return res.status(200).json({ ok: true, action: 'VOICE_ACKNOWLEDGED', resentWhatsApp, callId });
+    }
+
+    if (resolvedAction === 'OPT_OUT') {
+      if (isCitizenCall) {
+        return res.status(200).json({ ok: true, action: 'IGNORED_FOR_CITIZEN', callId });
+      }
+
+      grievance.timeline.push({
+        action: 'VOICE_OPT_OUT',
+        details: {
+          voiceHubDedupKey: dedupKey,
+          recipientRole,
+          callId,
+          digitPressed,
+          actionKey: body.actionKey,
+          actionPayload,
+        },
+        performedBy: admin?._id,
+        timestamp: new Date(),
+      });
+      await grievance.save();
+
+      return res.status(200).json({ ok: true, action: 'VOICE_OPT_OUT', callId });
     }
 
     if (resolvedAction === 'ESCALATE') {
@@ -218,6 +331,7 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
         action: 'VOICE_ESCALATED',
         details: {
           voiceHubDedupKey: dedupKey,
+          recipientRole,
           callId,
           digitPressed,
           actionKey: body.actionKey,
@@ -231,11 +345,12 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
       return res.status(200).json({ ok: true, action: 'VOICE_ESCALATED', callId });
     }
 
-    // Generic / OPT_OUT / Custom Webhook logging
+    // Generic / Custom Webhook logging
     grievance.timeline.push({
       action: `VOICE_${resolvedAction}`,
       details: {
         voiceHubDedupKey: dedupKey,
+        recipientRole,
         callId,
         digitPressed,
         actionKey: body.actionKey,

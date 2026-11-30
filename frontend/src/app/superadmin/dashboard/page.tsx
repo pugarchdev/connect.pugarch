@@ -31,6 +31,7 @@ import DashboardStats from "@/components/superadmin/DashboardStats";
 import CompanyTabContent from "@/components/superadmin/CompanyTabContent";
 import UserTabContent from "@/components/superadmin/UserTabContent";
 import MetaCostCalculator from "@/components/superadmin/MetaCostCalculator";
+import VoiceHubSettingsTab from "@/components/superadmin/VoiceHubSettingsTab";
 import { NotificationPopover } from "@/components/dashboard/NotificationPopover";
 import {
   Shield,
@@ -47,6 +48,7 @@ import {
   User as UserIcon,
   Power,
   Calculator,
+  PhoneCall,
 } from "lucide-react";
 
 // Helper function to get company display text
@@ -58,6 +60,7 @@ const DASHBOARD_TABS = [
   { val: "companies", label: "Companies", icon: Building },
   { val: "users", label: "Users", icon: Users },
   { val: "cost-calculator", label: "Cost Calculator", icon: Calculator },
+  { val: "voice-hub", label: "Voice Hub", icon: PhoneCall },
 ];
 
 const VALID_SUPERADMIN_TABS = DASHBOARD_TABS.map(t => t.val);
@@ -725,6 +728,10 @@ function SuperAdminDashboardContent() {
             <MetaCostCalculator
               onOpenCompanyDashboard={handleOpenCompanyDashboard}
             />
+          </TabsContent>
+
+          <TabsContent value="voice-hub" className="space-y-6 outline-none">
+            <VoiceHubSettingsTab />
           </TabsContent>
         </Tabs>
 

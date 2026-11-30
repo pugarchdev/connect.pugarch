@@ -1,0 +1,1421 @@
+{
+  "metadata": {
+    "name": "PugArch Official Flow (FSM Reports + Grievance)",
+    "description": "Trilingual flow (EN/HI/OR) modeled after Collectorate Jharsuguda, with FSM Report PDF Download (user verification, report list, filters, submit -> PDF), Grievance Submission, Status Tracking, and Helpdesk.",
+    "companyId": "6a13963add261699de249175",
+    "version": 1,
+    "isActive": true
+  },
+  "settings": {
+    "sessionTimeout": 30,
+    "errorFallbackMessage": "⚠️ I'm sorry, I didn't understand that. Please use the menu buttons or type 'menu' to restart.",
+    "enableTypingIndicator": true,
+    "commands": {
+      "stop": {
+        "keywords": [
+          "stop",
+          "Stop",
+          "End",
+          "Exit",
+          "exit",
+          "quit",
+          "end",
+          "bye",
+          "goodbye",
+          "रोको",
+          "बंद करो",
+          "ବନ୍ଦ କରନ୍ତୁ"
+        ],
+        "clearSession": true,
+        "responses": {
+          "en": "🛑 *Session Ended*\n\nThank you for using PugArch Connect services.\n\nType *Hi* anytime to start again. 🙏",
+          "hi": "🛑 *सत्र समाप्त*\n\nपुगआर्क कनेक्ट सेवाओं का उपयोग करने के लिए धन्यवाद।\n\nदोबारा शुरू करने के लिए *Hi* टाइप करें। 🙏",
+          "or": "🛑 *ସେଶନ୍ ସମାପ୍ତ*\n\nପୁଗ୍ଆର୍କ କନେକ୍ଟ ସେବା ବ୍ୟବହାର କରିଥିବାରୁ ଧନ୍ୟବାଦ।\n\nପୁଣି ଆରମ୍ଭ କରିବାକୁ *Hi* ଟାଇପ୍ କରନ୍ତୁ। 🙏"
+        }
+      },
+      "restart": {
+        "keywords": [
+          "restart",
+          "Restart",
+          "reset",
+          "start again",
+          "begin again",
+          "पुनः शुरू",
+          "फिर से शुरू",
+          "ପୁଣି ଆରମ୍ଭ"
+        ],
+        "clearSession": true,
+        "restartFlow": true,
+        "responses": {
+          "en": "🔄 *Restarting...*\n\nLet's start fresh!",
+          "hi": "🔄 *पुनः शुरुआत...*\n\nचलिए फिर से शुरू करते हैं!",
+          "or": "🔄 *ପୁଣି ଆରମ୍ଭ...*\n\nଆସନ୍ତୁ ନୂଆ ଭାବରେ ଆରମ୍ଭ କରିବା!"
+        }
+      },
+      "menu": {
+        "keywords": [
+          "menu",
+          "main menu",
+          "home",
+          "मेनू",
+          "मुख्य मेनू",
+          "मेन्यू",
+          "ମେନୁ",
+          "ମୁଖ୍ୟ ମେନୁ"
+        ],
+        "clearSession": false,
+        "navigateTo": "language_selection",
+        "responses": {
+          "en": "🏠 *Returning to Main Menu...*",
+          "hi": "🏠 *मुख्य मेनू पर वापस...*",
+          "or": "🏠 *ମୁଖ୍ୟ ମେନୁକୁ ଫେରୁଛି...*"
+        }
+      },
+      "back": {
+        "keywords": [
+          "back",
+          "Back",
+          "Previous",
+          "go back",
+          "previous",
+          "undo",
+          "वापस",
+          "पीछे",
+          "ପଛକୁ",
+          "ଆଗର"
+        ],
+        "clearSession": false,
+        "navigateToPrevious": true,
+        "responses": {
+          "en": "🔙 *Going back...*",
+          "hi": "🔙 *वापस जा रहे हैं...*",
+          "or": "🔙 *ପଛକୁ ଯାଉଛି...*"
+        }
+      }
+    },
+    "fallback": {
+      "button": {
+        "maxAttempts": 3,
+        "resendStepOnFallback": true,
+        "messages": {
+          "en": "⚠️ *Invalid selection.*\n\nPlease tap one of the buttons above to continue.\n\n_Type *menu* to go to the Main Menu or *stop* to exit._",
+          "hi": "⚠️ *अमान्य चयन।*\n\nजारी रखने के लिए ऊपर दिए गए बटनों में से किसी एक पर टैप करें।\n\n_मुख्य मेनू के लिए *menu* या बाहर निकलने के लिए *stop* टाइप करें।_",
+          "or": "⚠️ *ଅବୈଧ ଚୟନ।*\n\nଜାରି ରଖିବା ପାଇଁ ଉପରୋକ୍ତ ବଟନ୍ ଗୁଡ଼ିକ ମଧ୍ୟରୁ ଗୋଟିଏ ଟ୍ୟାପ୍ କରନ୍ତୁ।\n\n_ମୁଖ୍ୟ ମେନୁ ପାଇଁ *menu* ବା ବାହାରିବା ପାଇଁ *stop* ଟାଇପ୍ କରନ୍ତୁ।_"
+        },
+        "maxAttemptsMessage": {
+          "en": "❗ Too many invalid attempts. Returning to Main Menu...",
+          "hi": "❗ बहुत अधिक अमान्य प्रयास। मुख्य मेनू पर वापस जा रहे हैं...",
+          "or": "❗ ଅଧିକ ଅବୈଧ ଚେଷ୍ଟା। ମୁଖ୍ୟ ମେନୁକୁ ଫେରୁଛି..."
+        }
+      },
+      "list": {
+        "maxAttempts": 3,
+        "resendStepOnFallback": true,
+        "messages": {
+          "en": "⚠️ *Invalid selection.*\n\nPlease tap the *Select* button to open the menu and choose an option.\n\n_Type *menu* to go to the Main Menu or *stop* to exit._",
+          "hi": "⚠️ *अमान्य चयन।*\n\nमेनू खोलकर विकल्प चुनने के लिए *चुनें* बटन पर टैप करें।\n\n_मुख्य मेनू के लिए *menu* या बाहर निकलने के लिए *stop* टाइप करें।_",
+          "or": "⚠️ *ଅବୈଧ ଚୟନ।*\n\nମେନୁ ଖୋଲି ବିକଳ୍ପ ଚୟନ କରିବା ପାଇଁ *ବାଛନ୍ତୁ* ବଟନ୍ ଟ୍ୟାପ୍ କରନ୍ତୁ।\n\n_ମୁଖ୍ୟ ମେନୁ ପାଇଁ *menu* ବା ବାହାରିବା ପାଇଁ *stop* ଟାଇପ୍ କରନ୍ତୁ।_"
+        },
+        "maxAttemptsMessage": {
+          "en": "❗ Too many invalid attempts. Returning to Main Menu...",
+          "hi": "❗ बहुत अधिक अमान्य प्रयास। मुख्य मेनू पर वापस जा रहे हैं...",
+          "or": "❗ ଅଧିକ ଅବୈଧ ଚେଷ୍ଟା। ମୁଖ୍ୟ ମେନୁକୁ ଫେରୁଛି..."
+        }
+      },
+      "input": {
+        "messages": {
+          "en": "⚠️ *Invalid input.*\n\nPlease provide the required information to continue.\n\n_Type *menu* for Main Menu or *stop* to exit._",
+          "hi": "⚠️ *अमान्य इनपुट।*\n\nजारी रखने के लिए आवश्यक जानकारी प्रदान करें।\n\n_मुख्य मेनू के लिए *menu* या बाहर निकलने के लिए *stop* टाइप करें।_",
+          "or": "⚠️ *ଅବୈଧ ଇନ୍ପୁଟ।*\n\nଜାରି ରଖିବା ପାଇଁ ଆବଶ୍ୟକ ସୂଚନା ଦିଅନ୍ତୁ।\n\n_ମୁଖ୍ୟ ମେନୁ ପାଇଁ *menu* ବା ବାହାରିବା ପାଇଁ *stop* ଟାଇପ୍ କରନ୍ତୁ।_"
+        }
+      }
+    }
+  },
+  "translations": {
+    "en": {
+      "welcome": "🏢 Welcome to PugArch Connect Helpdesk. Type 'menu' to see services.",
+      "select_dept": "Select Department",
+      "sub_dept_title": "🏢 *Office / Team Selection*\n\nSelect the relevant team:",
+      "sub_dept_btn": "Select Team",
+      "upload_photo": "📷 *Please upload the image/document now:*\n\n_Or type *skip* to continue without uploading._",
+      "button_fallback": "⚠️ *Invalid selection.*\n\nPlease tap one of the buttons above to continue.",
+      "menu_fallback": "⚠️ *Invalid selection.*\n\nPlease select an option from the menu list.",
+      "track_not_found": "❌ *No Records Found*\n\nWe could not find any record matching that reference number.\n\nPlease double-check the number or contact support.",
+      "track_found": "📌 📄 *Grievance Status*\n\n📅 Date: {date}\n🎫 Ref No: {refNumber}\n\n🏢 Dept: {departmentName}\n📂 Category: {category}\n📊 Status: 📋 {status}\n\n📝 Details: {remarks}\n\nFor escalation, please contact PugArch Support.",
+      "track_another": "🔍 Track Another",
+      "main_menu_btn": "↩️ Main Menu"
+    },
+    "hi": {
+      "welcome": "🏢 पुगआर्क कनेक्ट हेल्पडेस्क में आपका स्वागत है। सेवाएं देखने के लिए 'menu' टाइप करें।",
+      "select_dept": "विभाग चुनें",
+      "sub_dept_title": "🏢 *कार्यालय / टीम चयन*\n\nसंबंधित टीम चुनें:",
+      "sub_dept_btn": "टीम चुनें",
+      "upload_photo": "📷 *कृपया अभी फोटो/दस्तावेज अपलोड करें:*\n\n_या बिना अपलोड किए आगे बढ़ने के लिए *skip* टाइप करें।_",
+      "button_fallback": "⚠️ *अमान्य चयन।*\n\nजारी रखने के लिए ऊपर दिए गए बटनों में से किसी एक पर टैप करें।",
+      "menu_fallback": "⚠️ *अमान्य चयन।*\n\nकृपया मेनू सूची में से एक विकल्प चुनें।",
+      "track_not_found": "❌ *कोई रिकॉर्ड नहीं मिला*\n\nहमें उस संदर्भ संख्या से मेल खाने वाला कोई रिकॉर्ड नहीं मिला।\n\nकृपया नंबर दोबारा जांचें या सहायता से संपर्क करें।",
+      "track_found": "📌 📄 *शिकायत की स्थिति*\n\n📅 दिनांक: {date}\n🎫 संदर्भ संख्या: {refNumber}\n\n🏢 विभाग: {departmentName}\n📂 श्रेणी: {category}\n📊 स्थिति: 📋 {status}\n\n📝 विवरण: {remarks}\n\nअधिक सहायता के लिए पुगआर्क सपोर्ट से संपर्क करें।",
+      "track_another": "🔍 अन्य ट्रैक करें",
+      "main_menu_btn": "↩️ मुख्य मेनू"
+    },
+    "or": {
+      "welcome": "🏢 ପୁଗ୍ଆର୍କ କନେକ୍ଟ ହେଲ୍ପଡେସ୍କକୁ ସ୍ୱାଗତ। ସେବା ଦେଖିବା ପାଇଁ 'menu' ଟାଇପ୍ କରନ୍ତୁ।",
+      "select_dept": "ବିଭାଗ ବାଛନ୍ତୁ",
+      "sub_dept_title": "🏢 *କାର୍ଯ୍ୟାଳୟ / ଟିମ୍ ଚୟନ*\n\nସମ୍ପୃକ୍ତ ଟିମ୍ ବାଛନ୍ତୁ:",
+      "sub_dept_btn": "ଟିମ୍ ବାଛନ୍ତୁ",
+      "upload_photo": "📷 *ଦୟାକରି ବର୍ତ୍ତମାନ ଫଟୋ/ଦଲିଲ ଅପଲୋଡ୍ କରନ୍ତୁ:*\n\n_କିମ୍ବା ଅପଲୋଡ୍ ନକରି ଆଗକୁ ବଢିବାକୁ *skip* ଟାଇପ୍ କରନ୍ତୁ।_",
+      "button_fallback": "⚠️ *ଅବୈଧ ଚୟନ।*\n\nଜାରି ରଖିବା ପାଇଁ ଉପରୋକ୍ତ ବଟନ୍ ଗୁଡ଼ିକ ମଧ୍ୟରୁ ଗୋଟିଏ ଟ୍ୟାପ୍ କରନ୍ତୁ।",
+      "menu_fallback": "⚠️ *ଅବୈଧ ଚୟନ।*\n\nଦୟାକରି ମେନୁ ତାଲିକାରୁ ଏକ ବିକଳ୍ପ ବାଛନ୍ତୁ।",
+      "track_not_found": "❌ *କୌଣସି ରେକର୍ଡ ମିଳିଲା ନାହିଁ*\n\nସେହି ରେଫରେନ୍ସ ନମ୍ବର ସହିତ ମେଳ ଖାଉଥିବା କୌଣସି ରେକର୍ଡ ମିଳିଲା ନାହିଁ।\n\nଦୟାକରି ନମ୍ବର ଯାଞ୍ଚ କରନ୍ତୁ।",
+      "track_found": "📌 📄 *ଅଭିଯୋଗ ସ୍ଥିତି*\n\n📅 ତାରିଖ: {date}\n🎫 ରେଫରେନ୍ସ ନଂ: {refNumber}\n\n🏢 ବିଭାଗ: {departmentName}\n📂 ବର୍ଗ: {category}\n📊 ସ୍ଥିତି: 📋 {status}\n\n📝 ବିବରଣୀ: {remarks}\n\nଅଧିକ ସହାୟତା ପାଇଁ ପୁଗ୍ଆର୍କ ସପୋର୍ଟ ସହିତ ଯୋଗାଯୋଗ କରନ୍ତୁ।",
+      "track_another": "🔍 ଅନ୍ୟ ଟ୍ରାକ୍ କରନ୍ତୁ",
+      "main_menu_btn": "↩️ ମୁଖ୍ୟ ମେନୁ"
+    }
+  },
+  "nodes": [
+    {
+      "id": "start_node",
+      "type": "start",
+      "position": { "x": 0, "y": 600 },
+      "data": {
+        "label": "Start Trigger",
+        "trigger": "hi, hello, hie, start",
+        "triggerType": "keyword"
+      }
+    },
+    {
+      "id": "language_selection",
+      "type": "buttonMessage",
+      "position": { "x": 300, "y": 600 },
+      "data": {
+        "label": "Language Selection",
+        "messageText": "🇮🇳 Welcome to *PugArch Connect* (FSM & Support Portal)\nपुगआर्क कनेक्ट में आपका स्वागत है | ପୁଗ୍ଆର୍କ କନେକ୍ଟକୁ ସ୍ୱାଗତ\n\nDownload FSM PDF reports, lodge grievances, and track status easily.\n\n👇 Please select your preferred language:\n\nThis is an official PugArch Technology assistance bot.\nType STOP to unsubscribe.",
+        "buttons": [
+          { "id": "lang_en", "text": "🇮🇳 English", "type": "quick_reply" },
+          { "id": "lang_hi", "text": "🇮🇳 हिंदी", "type": "quick_reply" },
+          { "id": "lang_or", "text": "🇮🇳 ଓଡ଼ିଆ", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "main_menu_en",
+      "type": "listMessage",
+      "position": { "x": 600, "y": 200 },
+      "data": {
+        "label": "Main Menu (EN)",
+        "messageText": "🏢 *PugArch Services Menu*\n\nPlease select a service:",
+        "buttonText": "Select Service",
+        "sections": [
+          {
+            "title": "Services",
+            "rows": [
+              { "id": "rpt_en", "title": "📊 Download Reports", "description": "Download FSM reports in PDF format" },
+              { "id": "grv_en", "title": "📝 File Grievance", "description": "Lodge a formal support complaint" },
+              { "id": "trk_en", "title": "🔍 Track Status", "description": "Check your grievance status" },
+              { "id": "help_en", "title": "ℹ️ Help & Support", "description": "Contact details and support hours" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "main_menu_hi",
+      "type": "listMessage",
+      "position": { "x": 600, "y": 650 },
+      "data": {
+        "label": "Main Menu (HI)",
+        "messageText": "🏢 *पुगआर्क सेवा मेनू*\n\nकृपया एक सेवा चुनें:",
+        "buttonText": "सेवा चुनें",
+        "sections": [
+          {
+            "title": "सेवाएं",
+            "rows": [
+              { "id": "rpt_hi", "title": "📊 रिपोर्ट डाउनलोड", "description": "FSM रिपोर्ट PDF प्रारूप में डाउनलोड करें" },
+              { "id": "grv_hi", "title": "📝 शिकायत दर्ज करें", "description": "औपचारिक शिकायत या सहायता टिकट दर्ज करें" },
+              { "id": "trk_hi", "title": "🔍 स्थिति जांचें", "description": "अपनी शिकायत की स्थिति ट्रैक करें" },
+              { "id": "help_hi", "title": "ℹ️ सहायता केंद्र", "description": "संपर्क और सहायता जानकारी" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "main_menu_or",
+      "type": "listMessage",
+      "position": { "x": 600, "y": 1100 },
+      "data": {
+        "label": "Main Menu (OR)",
+        "messageText": "🏢 *ପୁଗ୍ଆର୍କ ସେବା ମେନୁ*\n\nଦୟାକରି ଏକ ସେବା ଚୟନ କରନ୍ତୁ:",
+        "buttonText": "ସେବା ବାଛନ୍ତୁ",
+        "sections": [
+          {
+            "title": "ସେବାଗୁଡିକ",
+            "rows": [
+              { "id": "rpt_or", "title": "📊 ରିପୋର୍ଟ ଡାଉନଲୋଡ୍", "description": "PDF ଫର୍ମାଟରେ FSM ରିପୋର୍ଟ ଡାଉନଲୋଡ୍ କରନ୍ତୁ" },
+              { "id": "grv_or", "title": "📝 ଅଭିଯୋଗ ଦାଖଲ", "description": "ଆନୁଷ୍ଠାନିକ ଅଭିଯୋଗ ଦାଖଲ କରନ୍ତୁ" },
+              { "id": "trk_or", "title": "🔍 ସ୍ଥିତି ଯାଞ୍ଚ", "description": "ଆପଣଙ୍କର ଅଭିଯୋଗ ସ୍ଥିତି ଟ୍ରାକ୍ କରନ୍ତୁ" },
+              { "id": "help_or", "title": "ℹ️ ସହାୟତା କେନ୍ଦ୍ର", "description": "ଯୋଗାଯୋଗ ଏବଂ ସହାୟତା ସୂଚନା" }
+            ]
+          }
+        ]
+      }
+    },
+
+    {
+      "id": "fsm_verify_api_en",
+      "type": "apiCall",
+      "position": { "x": 950, "y": -250 },
+      "data": {
+        "label": "Verify FSM User (EN)",
+        "method": "POST",
+        "endpoint": "https://fsm.pugarch.in/api/whatsapp/verify-user",
+        "body": { "phone": "{userPhone}" },
+        "saveResponseTo": "fsmUser"
+      }
+    },
+    {
+      "id": "fsm_auth_check_en",
+      "type": "condition",
+      "position": { "x": 1200, "y": -250 },
+      "data": {
+        "label": "Is FSM User Verified? (EN)",
+        "field": "fsmUser.verified",
+        "operator": "equals",
+        "value": true
+      }
+    },
+    {
+      "id": "fsm_unauthorized_en",
+      "type": "buttonMessage",
+      "position": { "x": 1200, "y": -420 },
+      "data": {
+        "label": "Unauthorized FSM User (EN)",
+        "messageText": "🔒 *Access Restricted*\n\nYour WhatsApp number is not linked to an active FSM company user.\n\nPlease contact your FSM administrator to register your mobile number.",
+        "buttons": [
+          { "id": "fsm_unauth_menu_en", "text": "↩️ Main Menu", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_report_list_en",
+      "type": "listMessage",
+      "position": { "x": 1450, "y": -250 },
+      "data": {
+        "label": "Select FSM Report (EN)",
+        "messageText": "📊 *FSM Reports*\n\nWelcome *{fsmUser.name}* ({fsmUser.companyName}).\nSelect the report you want to download:",
+        "buttonText": "Choose Report",
+        "saveToField": "reportType",
+        "isDynamic": false,
+        "dynamicSource": "fsm_reports",
+        "sections": [
+          {
+            "title": "Available FSM Reports",
+            "rows": [
+              { "id": "fsm_daily_visit", "title": "📋 Daily Visit Report", "description": "Field visits and check-in summary" },
+              { "id": "fsm_task_summary", "title": "✅ Task Summary", "description": "Completed, pending, and overdue tasks" },
+              { "id": "fsm_attendance", "title": "🕒 Attendance Report", "description": "Staff attendance and shift logs" },
+              { "id": "fsm_expense", "title": "💰 Expense Report", "description": "Travel and field expense claims" },
+              { "id": "fsm_site_audit", "title": "🏗️ Site Inspection", "description": "Inspection checklist and audit logs" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fsm_filter_period_en",
+      "type": "listMessage",
+      "position": { "x": 1750, "y": -250 },
+      "data": {
+        "label": "Filter: Date Period (EN)",
+        "messageText": "📅 *Select Date Range*\n\nChoose the time period for *{reportType}*:",
+        "buttonText": "Select Period",
+        "saveToField": "reportPeriod",
+        "sections": [
+          {
+            "title": "Date Filters",
+            "rows": [
+              { "id": "period_today", "title": "Today", "description": "Today's records only" },
+              { "id": "period_7days", "title": "Last 7 Days", "description": "Past 7 days activity" },
+              { "id": "period_month", "title": "This Month", "description": "Current calendar month" },
+              { "id": "period_custom", "title": "Custom Dates", "description": "Enter start and end dates" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fsm_filter_custom_date_en",
+      "type": "userInput",
+      "position": { "x": 1950, "y": -420 },
+      "data": {
+        "label": "Custom Date Range (EN)",
+        "messageText": "📆 Enter custom date range *(DD-MM-YYYY to DD-MM-YYYY)*:\nExample: `01-11-2026 to 30-11-2026`",
+        "inputType": "text",
+        "saveToField": "customDateRange",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "fsm_filter_scope_en",
+      "type": "buttonMessage",
+      "position": { "x": 2100, "y": -250 },
+      "data": {
+        "label": "Filter: Data Scope (EN)",
+        "messageText": "🎯 *Select Report Scope*\n\nWhich records should be included in the PDF?",
+        "saveToField": "reportScope",
+        "buttons": [
+          { "id": "scope_all_en", "text": "All Team", "type": "quick_reply" },
+          { "id": "scope_mine_en", "text": "My Assigned", "type": "quick_reply" },
+          { "id": "scope_pending_en", "text": "Pending Only", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_confirm_submit_en",
+      "type": "buttonMessage",
+      "position": { "x": 2400, "y": -250 },
+      "data": {
+        "label": "Confirm Report (EN)",
+        "messageText": "📄 *Confirm Report Download*\n\n👤 *User:* {fsmUser.name}\n📊 *Report:* {reportType}\n📅 *Period:* {reportPeriod} {customDateRange}\n🎯 *Scope:* {reportScope}\n📁 *Format:* PDF\n\nTap *Submit* to generate and receive your PDF report.",
+        "buttons": [
+          { "id": "submit_rpt_en", "text": "✅ Submit", "type": "quick_reply" },
+          { "id": "cancel_rpt_en", "text": "❌ Cancel", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_generate_pdf_api_en",
+      "type": "apiCall",
+      "position": { "x": 2700, "y": -250 },
+      "data": {
+        "label": "Generate FSM PDF (EN)",
+        "method": "POST",
+        "endpoint": "https://fsm.pugarch.in/api/whatsapp/generate-report",
+        "body": {
+          "userId": "{fsmUser.userId}",
+          "reportType": "{reportType}",
+          "period": "{reportPeriod}",
+          "customDateRange": "{customDateRange}",
+          "scope": "{reportScope}",
+          "format": "pdf"
+        },
+        "saveResponseTo": "generatedReport"
+      }
+    },
+    {
+      "id": "fsm_send_pdf_en",
+      "type": "buttonMessage",
+      "position": { "x": 3000, "y": -250 },
+      "data": {
+        "label": "Send PDF Report (EN)",
+        "messageText": "✅ *Your FSM Report PDF is Ready!*\n\n📄 *File:* {generatedReport.fileName}\n🔗 *Download:* {generatedReport.pdfUrl}\n\n_(Future Connect-FSM adapter sends this URL directly as a WhatsApp PDF Document attachment.)_",
+        "buttons": [
+          { "id": "rpt_another_en", "text": "📊 Another Report", "type": "quick_reply" },
+          { "id": "rpt_menu_en", "text": "↩️ Main Menu", "type": "quick_reply" }
+        ]
+      }
+    },
+
+    {
+      "id": "fsm_verify_api_hi",
+      "type": "apiCall",
+      "position": { "x": 950, "y": 500 },
+      "data": {
+        "label": "Verify FSM User (HI)",
+        "method": "POST",
+        "endpoint": "https://fsm.pugarch.in/api/whatsapp/verify-user",
+        "body": { "phone": "{userPhone}" },
+        "saveResponseTo": "fsmUser"
+      }
+    },
+    {
+      "id": "fsm_auth_check_hi",
+      "type": "condition",
+      "position": { "x": 1200, "y": 500 },
+      "data": {
+        "label": "Is FSM User Verified? (HI)",
+        "field": "fsmUser.verified",
+        "operator": "equals",
+        "value": true
+      }
+    },
+    {
+      "id": "fsm_unauthorized_hi",
+      "type": "buttonMessage",
+      "position": { "x": 1200, "y": 360 },
+      "data": {
+        "label": "Unauthorized FSM User (HI)",
+        "messageText": "🔒 *अनुमति प्रतिबंधित*\n\nआपका व्हाट्सएप नंबर किसी सक्रिय FSM उपयोगकर्ता से जुड़ा नहीं है।\n\nकृपया अपने FSM एडमिन से संपर्क करें।",
+        "buttons": [
+          { "id": "fsm_unauth_menu_hi", "text": "↩️ मुख्य मेनू", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_report_list_hi",
+      "type": "listMessage",
+      "position": { "x": 1450, "y": 500 },
+      "data": {
+        "label": "Select FSM Report (HI)",
+        "messageText": "📊 *FSM रिपोर्ट्स*\n\nनमस्ते *{fsmUser.name}* ({fsmUser.companyName})।\nडाउनलोड करने के लिए रिपोर्ट चुनें:",
+        "buttonText": "रिपोर्ट चुनें",
+        "saveToField": "reportType",
+        "isDynamic": false,
+        "dynamicSource": "fsm_reports",
+        "sections": [
+          {
+            "title": "उपलब्ध FSM रिपोर्ट्स",
+            "rows": [
+              { "id": "fsm_daily_visit", "title": "📋 दैनिक विजिट रिपोर्ट", "description": "फील्ड विजिट और चेक-इन सारांश" },
+              { "id": "fsm_task_summary", "title": "✅ कार्य सारांश", "description": "पूर्ण और लंबित कार्यों की रिपोर्ट" },
+              { "id": "fsm_attendance", "title": "🕒 उपस्थिति रिपोर्ट", "description": "कर्मचारी उपस्थिति लॉग" },
+              { "id": "fsm_expense", "title": "💰 व्यय रिपोर्ट", "description": "यात्रा और फील्ड खर्च रिपोर्ट" },
+              { "id": "fsm_site_audit", "title": "🏗️ साइट निरीक्षण", "description": "निरीक्षण और ऑडिट लॉग" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fsm_filter_period_hi",
+      "type": "listMessage",
+      "position": { "x": 1750, "y": 500 },
+      "data": {
+        "label": "Filter: Date Period (HI)",
+        "messageText": "📅 *दिनांक अवधि चुनें*\n\n*{reportType}* के लिए समय अवधि चुनें:",
+        "buttonText": "अवधि चुनें",
+        "saveToField": "reportPeriod",
+        "sections": [
+          {
+            "title": "दिनांक फ़िल्टर",
+            "rows": [
+              { "id": "period_today", "title": "आज", "description": "केवल आज का डेटा" },
+              { "id": "period_7days", "title": "पिछले 7 दिन", "description": "पिछले 7 दिनों की गतिविधि" },
+              { "id": "period_month", "title": "इस महीने", "description": "वर्तमान कैलेंडर माह" },
+              { "id": "period_custom", "title": "कस्टम दिनांक", "description": "प्रारंभ और समाप्ति दिनांक दर्ज करें" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fsm_filter_custom_date_hi",
+      "type": "userInput",
+      "position": { "x": 1950, "y": 360 },
+      "data": {
+        "label": "Custom Date Range (HI)",
+        "messageText": "📆 दिनांक सीमा लिखें *(DD-MM-YYYY to DD-MM-YYYY)*:\nउदाहरण: `01-11-2026 to 30-11-2026`",
+        "inputType": "text",
+        "saveToField": "customDateRange",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "fsm_filter_scope_hi",
+      "type": "buttonMessage",
+      "position": { "x": 2100, "y": 500 },
+      "data": {
+        "label": "Filter: Data Scope (HI)",
+        "messageText": "🎯 *रिपोर्ट का दायरा चुनें*\n\nPDF में कौन सा डेटा शामिल किया जाए?",
+        "saveToField": "reportScope",
+        "buttons": [
+          { "id": "scope_all_hi", "text": "पूरी टीम", "type": "quick_reply" },
+          { "id": "scope_mine_hi", "text": "मेरे कार्य", "type": "quick_reply" },
+          { "id": "scope_pending_hi", "text": "केवल लंबित", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_confirm_submit_hi",
+      "type": "buttonMessage",
+      "position": { "x": 2400, "y": 500 },
+      "data": {
+        "label": "Confirm Report (HI)",
+        "messageText": "📄 *रिपोर्ट डाउनलोड की पुष्टि*\n\n👤 *उपयोगकर्ता:* {fsmUser.name}\n📊 *रिपोर्ट:* {reportType}\n📅 *अवधि:* {reportPeriod} {customDateRange}\n🎯 *दायरा:* {reportScope}\n📁 *प्रारूप:* PDF\n\nPDF रिपोर्ट प्राप्त करने के लिए *सबमिट करें* दबाएं।",
+        "buttons": [
+          { "id": "submit_rpt_hi", "text": "✅ सबमिट करें", "type": "quick_reply" },
+          { "id": "cancel_rpt_hi", "text": "❌ रद्द करें", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_generate_pdf_api_hi",
+      "type": "apiCall",
+      "position": { "x": 2700, "y": 500 },
+      "data": {
+        "label": "Generate FSM PDF (HI)",
+        "method": "POST",
+        "endpoint": "https://fsm.pugarch.in/api/whatsapp/generate-report",
+        "body": {
+          "userId": "{fsmUser.userId}",
+          "reportType": "{reportType}",
+          "period": "{reportPeriod}",
+          "customDateRange": "{customDateRange}",
+          "scope": "{reportScope}",
+          "format": "pdf"
+        },
+        "saveResponseTo": "generatedReport"
+      }
+    },
+    {
+      "id": "fsm_send_pdf_hi",
+      "type": "buttonMessage",
+      "position": { "x": 3000, "y": 500 },
+      "data": {
+        "label": "Send PDF Report (HI)",
+        "messageText": "✅ *आपकी FSM रिपोर्ट PDF तैयार है!*\n\n📄 *फ़ाइल:* {generatedReport.fileName}\n🔗 *डाउनलोड:* {generatedReport.pdfUrl}",
+        "buttons": [
+          { "id": "rpt_another_hi", "text": "📊 अन्य रिपोर्ट", "type": "quick_reply" },
+          { "id": "rpt_menu_hi", "text": "↩️ मुख्य मेनू", "type": "quick_reply" }
+        ]
+      }
+    },
+
+    {
+      "id": "fsm_verify_api_or",
+      "type": "apiCall",
+      "position": { "x": 950, "y": 980 },
+      "data": {
+        "label": "Verify FSM User (OR)",
+        "method": "POST",
+        "endpoint": "https://fsm.pugarch.in/api/whatsapp/verify-user",
+        "body": { "phone": "{userPhone}" },
+        "saveResponseTo": "fsmUser"
+      }
+    },
+    {
+      "id": "fsm_auth_check_or",
+      "type": "condition",
+      "position": { "x": 1200, "y": 980 },
+      "data": {
+        "label": "Is FSM User Verified? (OR)",
+        "field": "fsmUser.verified",
+        "operator": "equals",
+        "value": true
+      }
+    },
+    {
+      "id": "fsm_unauthorized_or",
+      "type": "buttonMessage",
+      "position": { "x": 1200, "y": 850 },
+      "data": {
+        "label": "Unauthorized FSM User (OR)",
+        "messageText": "🔒 *ଅନୁମତି ସୀମିତ*\n\nଆପଣଙ୍କର ହ୍ୱାଟସ୍‌ଆପ୍ ନମ୍ବର କୌଣସି ସକ୍ରିୟ FSM ଉପଭୋକ୍ତାଙ୍କ ସହିତ ସଂଯୁକ୍ତ ନୁହେଁ।\n\nଦୟାକରି ଆପଣଙ୍କର FSM ଆଡମିନ୍ ସହିତ ଯୋଗାଯୋଗ କରନ୍ତୁ।",
+        "buttons": [
+          { "id": "fsm_unauth_menu_or", "text": "↩️ ମୁଖ୍ୟ ମେନୁ", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_report_list_or",
+      "type": "listMessage",
+      "position": { "x": 1450, "y": 980 },
+      "data": {
+        "label": "Select FSM Report (OR)",
+        "messageText": "📊 *FSM ରିପୋର୍ଟ୍ସ*\n\nନମସ୍କାର *{fsmUser.name}* ({fsmUser.companyName})।\nଡାଉନଲୋଡ୍ କରିବାକୁ ରିପୋର୍ଟ ବାଛନ୍ତୁ:",
+        "buttonText": "ରିପୋର୍ଟ ବାଛନ୍ତୁ",
+        "saveToField": "reportType",
+        "isDynamic": false,
+        "dynamicSource": "fsm_reports",
+        "sections": [
+          {
+            "title": "ଉପଲବ୍ଧ FSM ରିପୋର୍ଟ୍ସ",
+            "rows": [
+              { "id": "fsm_daily_visit", "title": "📋 ଦୈନିକ ଭିଜିଟ୍", "description": "ଫିଲ୍ଡ ଭିଜିଟ୍ ଏବଂ ଚେକ୍-ଇନ୍ ସାରାଂଶ" },
+              { "id": "fsm_task_summary", "title": "✅ କାର୍ଯ୍ୟ ସାରାଂଶ", "description": "ସମ୍ପୂର୍ଣ୍ଣ ଏବଂ ବାକି ଥିବା କାର୍ଯ୍ୟ" },
+              { "id": "fsm_attendance", "title": "🕒 ଉପସ୍ଥିତି ରିପୋର୍ଟ", "description": "କର୍ମଚାରୀ ଉପସ୍ଥିତି ଲଗ୍" },
+              { "id": "fsm_expense", "title": "💰 ଖର୍ଚ୍ଚ ରିପୋର୍ଟ", "description": "ଯାତ୍ରା ଏବଂ ଫିଲ୍ଡ ଖର୍ଚ୍ଚ ରିପୋର୍ଟ" },
+              { "id": "fsm_site_audit", "title": "🏗️ ସାଇଟ୍ ଯାଞ୍ଚ", "description": "ନିରୀକ୍ଷଣ ଏବଂ ଅଡିଟ୍ ଲଗ୍" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fsm_filter_period_or",
+      "type": "listMessage",
+      "position": { "x": 1750, "y": 980 },
+      "data": {
+        "label": "Filter: Date Period (OR)",
+        "messageText": "📅 *ସମୟ ସୀମା ବାଛନ୍ତୁ*\n\n*{reportType}* ପାଇଁ ସମୟ ବାଛନ୍ତୁ:",
+        "buttonText": "ସମୟ ବାଛନ୍ତୁ",
+        "saveToField": "reportPeriod",
+        "sections": [
+          {
+            "title": "ତାରିଖ ଫିଲ୍ଟର୍",
+            "rows": [
+              { "id": "period_today", "title": "ଆଜି", "description": "କେବଳ ଆଜିର ତଥ୍ୟ" },
+              { "id": "period_7days", "title": "ଗତ 7 ଦିନ", "description": "ଗତ 7 ଦିନର କାର୍ଯ୍ୟକଳାପ" },
+              { "id": "period_month", "title": "ଏହି ମାସ", "description": "ଚଳିତ କ୍ୟାଲେଣ୍ଡର ମାସ" },
+              { "id": "period_custom", "title": "କଷ୍ଟମ୍ ତାରିଖ", "description": "ଆରମ୍ଭ ଏବଂ ଶେଷ ତାରିଖ ଦିଅନ୍ତୁ" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fsm_filter_custom_date_or",
+      "type": "userInput",
+      "position": { "x": 1950, "y": 850 },
+      "data": {
+        "label": "Custom Date Range (OR)",
+        "messageText": "📆 ତାରିଖ ସୀମା ଲେଖନ୍ତୁ *(DD-MM-YYYY to DD-MM-YYYY)*:\nଉଦାହରଣ: `01-11-2026 to 30-11-2026`",
+        "inputType": "text",
+        "saveToField": "customDateRange",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "fsm_filter_scope_or",
+      "type": "buttonMessage",
+      "position": { "x": 2100, "y": 980 },
+      "data": {
+        "label": "Filter: Data Scope (OR)",
+        "messageText": "🎯 *ରିପୋର୍ଟ ପରିସର ବାଛନ୍ତୁ*\n\nPDF ରେ କେଉଁ ତଥ୍ୟ ଅନ୍ତର୍ଭୁକ୍ତ ହେବ?",
+        "saveToField": "reportScope",
+        "buttons": [
+          { "id": "scope_all_or", "text": "ସମସ୍ତ ଟିମ୍", "type": "quick_reply" },
+          { "id": "scope_mine_or", "text": "ମୋର କାର୍ଯ୍ୟ", "type": "quick_reply" },
+          { "id": "scope_pending_or", "text": "କେବଳ ବାକି", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_confirm_submit_or",
+      "type": "buttonMessage",
+      "position": { "x": 2400, "y": 980 },
+      "data": {
+        "label": "Confirm Report (OR)",
+        "messageText": "📄 *ରିପୋର୍ଟ ଡାଉନଲୋଡ୍ ନିଶ୍ଚିତ କରନ୍ତୁ*\n\n👤 *ଉପଭୋକ୍ତା:* {fsmUser.name}\n📊 *ରିପୋର୍ଟ:* {reportType}\n📅 *ସମୟ:* {reportPeriod} {customDateRange}\n🎯 *ପରିସର:* {reportScope}\n📁 *ଫର୍ମାଟ୍:* PDF\n\nPDF ପାଇବାକୁ *ଦାଖଲ କରନ୍ତୁ* ଦବାନ୍ତୁ।",
+        "buttons": [
+          { "id": "submit_rpt_or", "text": "✅ ଦାଖଲ କରନ୍ତୁ", "type": "quick_reply" },
+          { "id": "cancel_rpt_or", "text": "❌ ବାତିଲ୍", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "fsm_generate_pdf_api_or",
+      "type": "apiCall",
+      "position": { "x": 2700, "y": 980 },
+      "data": {
+        "label": "Generate FSM PDF (OR)",
+        "method": "POST",
+        "endpoint": "https://fsm.pugarch.in/api/whatsapp/generate-report",
+        "body": {
+          "userId": "{fsmUser.userId}",
+          "reportType": "{reportType}",
+          "period": "{reportPeriod}",
+          "customDateRange": "{customDateRange}",
+          "scope": "{reportScope}",
+          "format": "pdf"
+        },
+        "saveResponseTo": "generatedReport"
+      }
+    },
+    {
+      "id": "fsm_send_pdf_or",
+      "type": "buttonMessage",
+      "position": { "x": 3000, "y": 980 },
+      "data": {
+        "label": "Send PDF Report (OR)",
+        "messageText": "✅ *ଆପଣଙ୍କର FSM ରିପୋର୍ଟ PDF ପ୍ରସ୍ତୁତ!*\n\n📄 *ଫାଇଲ୍:* {generatedReport.fileName}\n🔗 *ଡାଉନଲୋଡ୍:* {generatedReport.pdfUrl}",
+        "buttons": [
+          { "id": "rpt_another_or", "text": "📊 ଅନ୍ୟ ରିପୋର୍ଟ", "type": "quick_reply" },
+          { "id": "rpt_menu_or", "text": "↩️ ମୁଖ୍ୟ ମେନୁ", "type": "quick_reply" }
+        ]
+      }
+    },
+
+    {
+      "id": "grv_name_en",
+      "type": "userInput",
+      "position": { "x": 1150, "y": 0 },
+      "data": {
+        "label": "Citizen Name (EN)",
+        "messageText": "*Please enter your full name:*",
+        "inputType": "text",
+        "saveToField": "citizenName",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "grv_dept_en",
+      "type": "listMessage",
+      "position": { "x": 1400, "y": 0 },
+      "data": {
+        "label": "Dept Selection (EN)",
+        "messageText": "🏢 *Department Selection*\n\nSelect the relevant department:",
+        "buttonText": "Select Department",
+        "isDynamic": true,
+        "dynamicSource": "departments"
+      }
+    },
+    {
+      "id": "grv_desc_en",
+      "type": "userInput",
+      "position": { "x": 1900, "y": 0 },
+      "data": {
+        "label": "Grievance Details (EN)",
+        "messageText": "✍️ *Grievance Details*\n\nPlease type a detailed description of your issue *(max 1000 characters)*.",
+        "inputType": "text",
+        "saveToField": "description",
+        "validation": {
+          "required": true,
+          "minLength": 15,
+          "maxLength": 1000,
+          "maxLengthMessage": "⚠️ Your grievance details are too long. Please keep it within 1000 characters and send again."
+        }
+      }
+    },
+    {
+      "id": "grv_evidence_en",
+      "type": "buttonMessage",
+      "position": { "x": 2150, "y": 0 },
+      "data": {
+        "label": "Evidence (EN)",
+        "messageText": "📷 *Supporting Evidence*\n\nUpload a photo or document to support your claim (Optional).\n\n👇 Select an option:",
+        "buttons": [
+          { "id": "upload_file_en", "text": "📎 Upload File", "type": "quick_reply" },
+          { "id": "skip_evidence_en", "text": "⏭️ Skip", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_upload_en",
+      "type": "userInput",
+      "position": { "x": 2400, "y": -90 },
+      "data": {
+        "label": "Upload File (EN)",
+        "messageText": "Please upload your file (JPG, PNG, PDF, DOCX):",
+        "inputType": "file",
+        "saveToField": "attachmentUrl",
+        "validation": {
+          "allowedTypes": [
+            "image/jpeg",
+            "image/png",
+            "application/pdf",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          ]
+        }
+      }
+    },
+    {
+      "id": "grv_location_choice_en",
+      "type": "buttonMessage",
+      "position": { "x": 2550, "y": 0 },
+      "data": {
+        "label": "Share Location Choice (EN)",
+        "messageText": "📍 *Share Location (Optional)*\n\nWould you like to share the location?\n\nPlease choose:",
+        "buttons": [
+          { "id": "share_location_en", "text": "📍 Share Location", "type": "quick_reply" },
+          { "id": "skip_location_en", "text": "⏭️ Skip", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_location_en",
+      "type": "userInput",
+      "position": { "x": 2700, "y": -90 },
+      "data": {
+        "label": "Share Location (EN)",
+        "messageText": "📍 *Share Location*\n\nTap attachment (📎) → *Location* → Send current/pin location.",
+        "inputType": "location",
+        "saveToField": "locationAddress",
+        "validation": { "required": false }
+      }
+    },
+    {
+      "id": "grv_consent_data_en",
+      "type": "buttonMessage",
+      "position": { "x": 2850, "y": 0 },
+      "data": {
+        "label": "Data Consent (EN)",
+        "messageText": "*Data Processing Consent*\n\nTo file your grievance, please consent to process the shared details for registration and resolution.",
+        "buttons": [
+          { "id": "grv_consent_data_yes_en", "text": "I Agree", "type": "quick_reply" },
+          { "id": "grv_consent_data_no_en", "text": "I Do Not Agree", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_consent_updates_en",
+      "type": "buttonMessage",
+      "position": { "x": 3000, "y": 0 },
+      "data": {
+        "label": "Notification Consent (EN)",
+        "messageText": "*WhatsApp Update Consent*\n\nWould you like to receive grievance status updates on WhatsApp using approved templates?",
+        "buttons": [
+          { "id": "grv_consent_updates_yes_en", "text": "Yes, send updates", "type": "quick_reply" },
+          { "id": "grv_consent_updates_no_en", "text": "No updates", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_confirm_en",
+      "type": "buttonMessage",
+      "position": { "x": 3150, "y": 0 },
+      "data": {
+        "label": "Confirm Submission (EN)",
+        "messageText": "📋 *Confirm Submission*\n\n👤 *Name:* {citizenName}\n🏢 *Dept:* {departmentName}\n{subDepartmentLineEn}\n📝 *Issue:* {description}\n✅ *Consent:* Given\n\n👇 Is this correct?",
+        "buttons": [
+          { "id": "submit_grv_en", "text": "✅ Confirm Submit", "type": "quick_reply" },
+          { "id": "cancel_grv_en", "text": "❌ Cancel", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_success_en",
+      "type": "buttonMessage",
+      "position": { "x": 3400, "y": 0 },
+      "data": {
+        "label": "Grievance Success (EN)",
+        "messageText": "*PugArch Connect Support*\n\n✅ *GRIEVANCE SUBMITTED SUCCESSFULLY*\n\nHello {citizenName},\n🎫 *Reference ID:* {grievanceId}\n🏢 *Department:* {departmentName}\n🏢 *Team:* {subdepartmentName}\n📝 *Description:* {description}\n📅 *Submitted On:* {formattedDate}\n\nTrack your status anytime with Reference ID: *{grievanceId}*",
+        "buttons": [
+          { "id": "back_to_menu_en_success", "text": "↩️ Main Menu", "type": "quick_reply" }
+        ]
+      }
+    },
+
+    {
+      "id": "grv_name_hi",
+      "type": "userInput",
+      "position": { "x": 1150, "y": 650 },
+      "data": {
+        "label": "Citizen Name (HI)",
+        "messageText": "कृपया अपना पूरा नाम दर्ज करें:",
+        "inputType": "text",
+        "saveToField": "citizenName",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "grv_dept_hi",
+      "type": "listMessage",
+      "position": { "x": 1400, "y": 650 },
+      "data": {
+        "label": "Dept Selection (HI)",
+        "messageText": "🏢 *विभाग चयन*\n\nसंबंधित विभाग चुनें:",
+        "buttonText": "विभाग चुनें",
+        "isDynamic": true,
+        "dynamicSource": "departments"
+      }
+    },
+    {
+      "id": "grv_desc_hi",
+      "type": "userInput",
+      "position": { "x": 1900, "y": 650 },
+      "data": {
+        "label": "Grievance Details (HI)",
+        "messageText": "✍️ *शिकायत विवरण*\n\nकृपया अपनी समस्या का विस्तृत विवरण लिखें *(अधिकतम 1000 अक्षर)*।",
+        "inputType": "text",
+        "saveToField": "description",
+        "validation": {
+          "required": true,
+          "minLength": 15,
+          "maxLength": 1000,
+          "maxLengthMessage": "⚠️ आपका शिकायत विवरण बहुत लंबा है। कृपया इसे 1000 अक्षरों के भीतर रखें और फिर से भेजें।"
+        }
+      }
+    },
+    {
+      "id": "grv_evidence_hi",
+      "type": "buttonMessage",
+      "position": { "x": 2150, "y": 650 },
+      "data": {
+        "label": "Evidence (HI)",
+        "messageText": "📷 *सहायक साक्ष्य*\n\nफोटो या दस्तावेज अपलोड करें (वैकल्पिक)।\n\n👇 एक विकल्प चुनें:",
+        "buttons": [
+          { "id": "upload_file_hi", "text": "📎 फाइल भेजें", "type": "quick_reply" },
+          { "id": "skip_evidence_hi", "text": "⏭️ छोड़ें", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_upload_hi",
+      "type": "userInput",
+      "position": { "x": 2400, "y": 560 },
+      "data": {
+        "label": "Upload File (HI)",
+        "messageText": "कृपया अपनी फाइल अपलोड करें (JPG, PNG, PDF, DOCX):",
+        "inputType": "file",
+        "saveToField": "attachmentUrl",
+        "validation": {
+          "allowedTypes": [
+            "image/jpeg",
+            "image/png",
+            "application/pdf",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          ]
+        }
+      }
+    },
+    {
+      "id": "grv_location_choice_hi",
+      "type": "buttonMessage",
+      "position": { "x": 2550, "y": 650 },
+      "data": {
+        "label": "Share Location Choice (HI)",
+        "messageText": "📍 *लोकेशन साझा करें (वैकल्पिक)*\n\nक्या आप स्थान की लोकेशन साझा करना चाहेंगे?",
+        "buttons": [
+          { "id": "share_location_hi", "text": "📍 लोकेशन साझा", "type": "quick_reply" },
+          { "id": "skip_location_hi", "text": "⏭️ छोड़ें", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_location_hi",
+      "type": "userInput",
+      "position": { "x": 2700, "y": 560 },
+      "data": {
+        "label": "Share Location (HI)",
+        "messageText": "📍 *लोकेशन साझा करें*\n\nअटैचमेंट (📎) → *Location* → Current/Pinned location भेजें।",
+        "inputType": "location",
+        "saveToField": "locationAddress",
+        "validation": { "required": false }
+      }
+    },
+    {
+      "id": "grv_consent_data_hi",
+      "type": "buttonMessage",
+      "position": { "x": 2850, "y": 650 },
+      "data": {
+        "label": "Data Consent (HI)",
+        "messageText": "*डेटा प्रोसेसिंग सहमति*\n\nशिकायत पंजीकरण और समाधान के लिए साझा किए गए विवरण के उपयोग की अनुमति दें।",
+        "buttons": [
+          { "id": "grv_consent_data_yes_hi", "text": "सहमति है", "type": "quick_reply" },
+          { "id": "grv_consent_data_no_hi", "text": "सहमति नहीं है", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_consent_updates_hi",
+      "type": "buttonMessage",
+      "position": { "x": 3000, "y": 650 },
+      "data": {
+        "label": "Notification Consent (HI)",
+        "messageText": "*व्हाट्सएप अपडेट सहमति*\n\nक्या आप अनुमोदित टेम्प्लेट के माध्यम से व्हाट्सएप पर स्थिति अपडेट चाहते हैं?",
+        "buttons": [
+          { "id": "grv_consent_updates_yes_hi", "text": "हाँ, अपडेट भेजें", "type": "quick_reply" },
+          { "id": "grv_consent_updates_no_hi", "text": "अपडेट नहीं चाहिए", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_confirm_hi",
+      "type": "buttonMessage",
+      "position": { "x": 3150, "y": 650 },
+      "data": {
+        "label": "Confirm Submission (HI)",
+        "messageText": "📋 *सबमिशन की पुष्टि करें*\n\n👤 *नाम:* {citizenName}\n🏢 *विभाग:* {departmentName}\n{subDepartmentLineHi}\n📝 *समस्या:* {description}\n✅ *सहमति:* प्रदान की गई\n\n👇 क्या यह सही है?",
+        "buttons": [
+          { "id": "submit_grv_hi", "text": "✅ भेजें", "type": "quick_reply" },
+          { "id": "cancel_grv_hi", "text": "❌ रद्द करें", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_success_hi",
+      "type": "buttonMessage",
+      "position": { "x": 3400, "y": 650 },
+      "data": {
+        "label": "Grievance Success (HI)",
+        "messageText": "*पुगआर्क कनेक्ट सहायता*\n\n✅ *शिकायत सफलतापूर्वक दर्ज की गई*\n\nनमस्ते {citizenName},\n🎫 *संदर्भ आईडी:* {grievanceId}\n🏢 *विभाग:* {departmentName}\n🏢 *टीम:* {subdepartmentName}\n📝 *विवरण:* {description}\n📅 *दिनांक:* {formattedDate}",
+        "buttons": [
+          { "id": "back_to_menu_hi_success", "text": "↩️ मुख्य मेनू", "type": "quick_reply" }
+        ]
+      }
+    },
+
+    {
+      "id": "grv_name_or",
+      "type": "userInput",
+      "position": { "x": 1150, "y": 1150 },
+      "data": {
+        "label": "Citizen Name (OR)",
+        "messageText": "ଦୟାକରି ଆପଣଙ୍କର ପୂର୍ଣ୍ଣ ନାମ ଲେଖନ୍ତୁ:",
+        "inputType": "text",
+        "saveToField": "citizenName",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "grv_dept_or",
+      "type": "listMessage",
+      "position": { "x": 1400, "y": 1150 },
+      "data": {
+        "label": "Dept Selection (OR)",
+        "messageText": "🏢 *ବିଭାଗ ଚୟନ*\n\nସମ୍ପୃକ୍ତ ବିଭାଗ ବାଛନ୍ତୁ:",
+        "buttonText": "ବିଭାଗ ବାଛନ୍ତୁ",
+        "isDynamic": true,
+        "dynamicSource": "departments"
+      }
+    },
+    {
+      "id": "grv_desc_or",
+      "type": "userInput",
+      "position": { "x": 1900, "y": 1150 },
+      "data": {
+        "label": "Grievance Details (OR)",
+        "messageText": "✍️ *ଅଭିଯୋଗ ବିବରଣୀ*\n\nଦୟାକରି ଆପଣଙ୍କ ସମସ୍ୟାର ବିସ୍ତୃତ ବିବରଣୀ ଲେଖନ୍ତୁ *(ସର୍ବାଧିକ 1000 ଅକ୍ଷର)*।",
+        "inputType": "text",
+        "saveToField": "description",
+        "validation": {
+          "required": true,
+          "minLength": 15,
+          "maxLength": 1000,
+          "maxLengthMessage": "⚠️ ଆପଣଙ୍କ ଅଭିଯୋଗ ବିବରଣୀ ବହୁତ ଦୀର୍ଘ ଅଟେ। ଦୟାକରି 1000 ଅକ୍ଷର ମଧ୍ୟରେ ରଖନ୍ତୁ।"
+        }
+      }
+    },
+    {
+      "id": "grv_evidence_or",
+      "type": "buttonMessage",
+      "position": { "x": 2150, "y": 1150 },
+      "data": {
+        "label": "Evidence (OR)",
+        "messageText": "📷 *ସହାୟକ ପ୍ରମାଣ*\n\nଫଟୋ କିମ୍ବା ଦଲିଲ ଅପଲୋଡ୍ କରନ୍ତୁ (ବୈକଳ୍ପିକ)।\n\n👇 ଏକ ବିକଳ୍ପ ବାଛନ୍ତୁ:",
+        "buttons": [
+          { "id": "upload_file_or", "text": "📎 ଫାଇଲ୍ ଦିଅନ୍ତୁ", "type": "quick_reply" },
+          { "id": "skip_evidence_or", "text": "⏭️ ବାଦ୍ ଦିଅନ୍ତୁ", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_upload_or",
+      "type": "userInput",
+      "position": { "x": 2400, "y": 1060 },
+      "data": {
+        "label": "Upload File (OR)",
+        "messageText": "ଦୟାକରି ଆପଣଙ୍କର ଫାଇଲ୍ ଅପଲୋଡ୍ କରନ୍ତୁ (JPG, PNG, PDF, DOCX):",
+        "inputType": "file",
+        "saveToField": "attachmentUrl",
+        "validation": {
+          "allowedTypes": [
+            "image/jpeg",
+            "image/png",
+            "application/pdf",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          ]
+        }
+      }
+    },
+    {
+      "id": "grv_location_choice_or",
+      "type": "buttonMessage",
+      "position": { "x": 2550, "y": 1150 },
+      "data": {
+        "label": "Share Location Choice (OR)",
+        "messageText": "📍 *ଲୋକେସନ୍ ସେୟାର କରନ୍ତୁ (ବୈକଳ୍ପିକ)*\n\nଆପଣ ସ୍ଥାନର ଲୋକେସନ୍ ସେୟାର କରିବାକୁ ଚାହାଁନ୍ତି କି?",
+        "buttons": [
+          { "id": "share_location_or", "text": "📍 ଲୋକେସନ୍ ପଠାନ୍ତୁ", "type": "quick_reply" },
+          { "id": "skip_location_or", "text": "⏭️ ବାଦ୍ ଦିଅନ୍ତୁ", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_location_or",
+      "type": "userInput",
+      "position": { "x": 2700, "y": 1060 },
+      "data": {
+        "label": "Share Location (OR)",
+        "messageText": "📍 *ଲୋକେସନ୍ ସେୟାର କରନ୍ତୁ*\n\nAttachment (📎) → *Location* → Current/Pinned location ପଠାନ୍ତୁ।",
+        "inputType": "location",
+        "saveToField": "locationAddress",
+        "validation": { "required": false }
+      }
+    },
+    {
+      "id": "grv_consent_data_or",
+      "type": "buttonMessage",
+      "position": { "x": 2850, "y": 1150 },
+      "data": {
+        "label": "Data Consent (OR)",
+        "messageText": "*ଡାଟା ପ୍ରୋସେସିଂ ସମ୍ମତି*\n\nଅଭିଯୋଗ ପଞ୍ଜିକରଣ ଏବଂ ସମାଧାନ ପାଇଁ ବିବରଣୀ ବ୍ୟବହାର କରିବାକୁ ଅନୁମତି ଦିଅନ୍ତୁ।",
+        "buttons": [
+          { "id": "grv_consent_data_yes_or", "text": "ସମ୍ମତ", "type": "quick_reply" },
+          { "id": "grv_consent_data_no_or", "text": "ଅସମ୍ମତ", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_consent_updates_or",
+      "type": "buttonMessage",
+      "position": { "x": 3000, "y": 1150 },
+      "data": {
+        "label": "Notification Consent (OR)",
+        "messageText": "*ହ୍ୱାଟସ୍‌ଆପ୍ ଅପଡେଟ୍ ସମ୍ମତି*\n\nଆପଣ ଅନୁମୋଦିତ ଟେମ୍ପଲେଟ୍ ମାଧ୍ୟମରେ ହ୍ୱାଟସ୍‌ଆପ୍ ଅପଡେଟ୍ ପାଇବାକୁ ଚାହାଁନ୍ତି କି?",
+        "buttons": [
+          { "id": "grv_consent_updates_yes_or", "text": "ହଁ, ଅପଡେଟ୍ ପଠାନ୍ତୁ", "type": "quick_reply" },
+          { "id": "grv_consent_updates_no_or", "text": "ଅପଡେଟ୍ ଦରକାର ନାହିଁ", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_confirm_or",
+      "type": "buttonMessage",
+      "position": { "x": 3150, "y": 1150 },
+      "data": {
+        "label": "Confirm Submission (OR)",
+        "messageText": "📋 *ଦାଖଲ ନିଶ୍ଚିତ କରନ୍ତୁ*\n\n👤 *ନାମ:* {citizenName}\n🏢 *ବିଭାଗ:* {departmentName}\n{subDepartmentLineOr}\n📝 *ସମସ୍ୟା:* {description}\n✅ *ସମ୍ମତି:* ପ୍ରଦାନ କରାଯାଇଛି\n\n👇 ଏହା ସଠିକ୍ କି?",
+        "buttons": [
+          { "id": "submit_grv_or", "text": "✅ ଦାଖଲ କରନ୍ତୁ", "type": "quick_reply" },
+          { "id": "cancel_grv_or", "text": "❌ ବାତିଲ୍", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "grv_success_or",
+      "type": "buttonMessage",
+      "position": { "x": 3400, "y": 1150 },
+      "data": {
+        "label": "Grievance Success (OR)",
+        "messageText": "*ପୁଗ୍ଆର୍କ କନେକ୍ଟ ସହାୟତା*\n\n✅ *ଅଭିଯୋଗ ସଫଳତାର ସହିତ ଦାଖଲ ହୋଇଛି*\n\nନମସ୍କାର {citizenName},\n🎫 *ରେଫରେନ୍ସ ଆଇଡି:* {grievanceId}\n🏢 *ବିଭାଗ:* {departmentName}\n🏢 *ଟିମ୍:* {subdepartmentName}\n📝 *ବର୍ଣ୍ଣନା:* {description}\n📅 *ଦାଖଲ ତାରିଖ:* {formattedDate}",
+        "buttons": [
+          { "id": "back_to_menu_or_success", "text": "↩️ ମୁଖ୍ୟ ମେନୁ", "type": "quick_reply" }
+        ]
+      }
+    },
+
+    {
+      "id": "trk_start_en",
+      "type": "userInput",
+      "position": { "x": 950, "y": 180 },
+      "data": {
+        "label": "Track Request (EN)",
+        "messageText": "🔍 *Track Status*\n\nPlease enter your Reference Number:",
+        "inputType": "text",
+        "saveToField": "refNumber",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "trk_result_en",
+      "type": "textMessage",
+      "position": { "x": 1400, "y": 180 },
+      "data": {
+        "label": "Display Status (EN)",
+        "messageText": "📄 *Status Details*\n\n*Reference:* {refNumber}\n*Service Type:* {serviceType}\n*Current Status:* {status}\n*Remarks:* {remarks}\n*Last Updated:* {updatedAt}\n\n---\nThank you for contacting PugArch Connect.\nType \"Hi\" or \"Menu\" anytime."
+      }
+    },
+    {
+      "id": "helpdesk_en",
+      "type": "buttonMessage",
+      "position": { "x": 950, "y": 300 },
+      "data": {
+        "label": "Helpdesk (EN)",
+        "messageText": "ℹ️ *PugArch Helpdesk & Support*\n\n📞 *Helpline:* +91 99215 50855\n📧 *Email:* info@pugarch.in\n🌐 *Website:* pugarch.in\n📍 *Office:* PugArch Technology Pvt Ltd, Nagpur\n\n*Support Hours:* 10:00 AM – 6:30 PM (Mon–Sat)",
+        "buttons": [
+          { "id": "back_to_menu_en", "text": "🔙 Back to Menu", "type": "quick_reply" }
+        ]
+      }
+    },
+
+    {
+      "id": "trk_start_hi",
+      "type": "userInput",
+      "position": { "x": 950, "y": 780 },
+      "data": {
+        "label": "Track Request (HI)",
+        "messageText": "🔍 *स्थिति ट्रैक करें*\n\nकृपया अपनी संदर्भ संख्या दर्ज करें:",
+        "inputType": "text",
+        "saveToField": "refNumber",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "trk_result_hi",
+      "type": "textMessage",
+      "position": { "x": 1400, "y": 780 },
+      "data": {
+        "label": "Display Status (HI)",
+        "messageText": "📄 *स्थिति का विवरण*\n\n*संदर्भ:* {refNumber}\n*सेवा प्रकार:* {serviceType}\n*वर्तमान स्थिति:* {status}\n*टिप्पणियाँ:* {remarks}\n*अंतिम अपडेट:* {updatedAt}\n\n---\nपुगआर्क कनेक्ट से संपर्क करने के लिए धन्यवाद।\nकभी भी \"Hi\" या \"Menu\" टाइप करें।"
+      }
+    },
+    {
+      "id": "helpdesk_hi",
+      "type": "buttonMessage",
+      "position": { "x": 950, "y": 900 },
+      "data": {
+        "label": "Helpdesk (HI)",
+        "messageText": "ℹ️ *पुगआर्क हेल्पडेस्क और सहायता*\n\n📞 *हेल्पलाइन:* +91 99215 50855\n📧 *ईमेल:* info@pugarch.in\n🌐 *वेबसाइट:* pugarch.in\n📍 *कार्यालय:* पुगआर्क टेक्नोलॉजी प्राइवेट लिमिटेड, नागपुर\n\n*सहायता समय:* 10:00 AM – 6:30 PM (सोम–शनि)",
+        "buttons": [
+          { "id": "back_to_menu_hi", "text": "🔙 मेनू पर वापस", "type": "quick_reply" }
+        ]
+      }
+    },
+
+    {
+      "id": "trk_start_or",
+      "type": "userInput",
+      "position": { "x": 950, "y": 1300 },
+      "data": {
+        "label": "Track Request (OR)",
+        "messageText": "🔍 *ସ୍ଥିତି ଟ୍ରାକ୍ କରନ୍ତୁ*\n\nଦୟାକରି ଆପଣଙ୍କର ରେଫରେନ୍ସ ନମ୍ବର ପ୍ରବେଶ କରନ୍ତୁ:",
+        "inputType": "text",
+        "saveToField": "refNumber",
+        "validation": { "required": true }
+      }
+    },
+    {
+      "id": "trk_result_or",
+      "type": "textMessage",
+      "position": { "x": 1400, "y": 1300 },
+      "data": {
+        "label": "Display Status (OR)",
+        "messageText": "📄 *ସ୍ଥିତି ବିବରଣୀ*\n\n*ରେଫରେନ୍ସ:* {refNumber}\n*ସେବା ପ୍ରକାର:* {serviceType}\n*ବର୍ତ୍ତମାନର ସ୍ଥିତି:* {status}\n*ମନ୍ତବ୍ୟ:* {remarks}\n*ଶେଷ ଅପଡେଟ୍:* {updatedAt}\n\n---\nପୁଗ୍ଆର୍କ କନେକ୍ଟ ସହିତ ଯୋଗାଯୋଗ କରିଥିବାରୁ ଧନ୍ୟବାଦ।\nଯେକୌଣସି ସମୟରେ \"Hi\" କିମ୍ବା \"Menu\" ଟାଇପ୍ କରନ୍ତୁ।"
+      }
+    },
+    {
+      "id": "helpdesk_or",
+      "type": "buttonMessage",
+      "position": { "x": 950, "y": 1420 },
+      "data": {
+        "label": "Helpdesk (OR)",
+        "messageText": "ℹ️ *ପୁଗ୍ଆର୍କ ହେଲ୍ପଡେସ୍କ ଏବଂ ସହାୟତା*\n\n📞 *ହେଲ୍ପଲାଇନ୍:* +91 99215 50855\n📧 *ଇମେଲ୍:* info@pugarch.in\n🌐 *ୱେବସାଇଟ୍:* pugarch.in\n📍 *କାର୍ଯ୍ୟାଳୟ:* ପୁଗ୍ଆର୍କ ଟେକ୍ନୋଲୋଜି ପ୍ରାଇଭେଟ୍ ଲିମିଟେଡ୍, ନାଗପୁର\n\n*କାର୍ଯ୍ୟାଳୟ ସମୟ:* 10:00 AM – 6:30 PM (ସୋମ–ଶନି)",
+        "buttons": [
+          { "id": "back_to_menu_or", "text": "🔙 ମେନୁକୁ ଫେରନ୍ତୁ", "type": "quick_reply" }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start_node", "target": "language_selection", "type": "smoothstep", "animated": true },
+    { "id": "e2", "source": "language_selection", "target": "main_menu_en", "sourceHandle": "lang_en", "type": "smoothstep" },
+    { "id": "e3", "source": "language_selection", "target": "main_menu_hi", "sourceHandle": "lang_hi", "type": "smoothstep" },
+    { "id": "e4", "source": "language_selection", "target": "main_menu_or", "sourceHandle": "lang_or", "type": "smoothstep" },
+
+    { "id": "e_en_rpt", "source": "main_menu_en", "target": "fsm_verify_api_en", "sourceHandle": "rpt_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_chk", "source": "fsm_verify_api_en", "target": "fsm_auth_check_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_ok", "source": "fsm_auth_check_en", "target": "fsm_report_list_en", "sourceHandle": "true", "type": "smoothstep" },
+    { "id": "e_en_rpt_no", "source": "fsm_auth_check_en", "target": "fsm_unauthorized_en", "sourceHandle": "false", "type": "smoothstep" },
+    { "id": "e_en_rpt_unauth_back", "source": "fsm_unauthorized_en", "target": "main_menu_en", "sourceHandle": "fsm_unauth_menu_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_period", "source": "fsm_report_list_en", "target": "fsm_filter_period_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_p_today", "source": "fsm_filter_period_en", "target": "fsm_filter_scope_en", "sourceHandle": "period_today", "type": "smoothstep" },
+    { "id": "e_en_rpt_p_7d", "source": "fsm_filter_period_en", "target": "fsm_filter_scope_en", "sourceHandle": "period_7days", "type": "smoothstep" },
+    { "id": "e_en_rpt_p_mon", "source": "fsm_filter_period_en", "target": "fsm_filter_scope_en", "sourceHandle": "period_month", "type": "smoothstep" },
+    { "id": "e_en_rpt_p_cust", "source": "fsm_filter_period_en", "target": "fsm_filter_custom_date_en", "sourceHandle": "period_custom", "type": "smoothstep" },
+    { "id": "e_en_rpt_cust_next", "source": "fsm_filter_custom_date_en", "target": "fsm_filter_scope_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_sc_all", "source": "fsm_filter_scope_en", "target": "fsm_confirm_submit_en", "sourceHandle": "scope_all_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_sc_mine", "source": "fsm_filter_scope_en", "target": "fsm_confirm_submit_en", "sourceHandle": "scope_mine_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_sc_pend", "source": "fsm_filter_scope_en", "target": "fsm_confirm_submit_en", "sourceHandle": "scope_pending_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_sub", "source": "fsm_confirm_submit_en", "target": "fsm_generate_pdf_api_en", "sourceHandle": "submit_rpt_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_can", "source": "fsm_confirm_submit_en", "target": "main_menu_en", "sourceHandle": "cancel_rpt_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_pdf", "source": "fsm_generate_pdf_api_en", "target": "fsm_send_pdf_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_another", "source": "fsm_send_pdf_en", "target": "fsm_report_list_en", "sourceHandle": "rpt_another_en", "type": "smoothstep" },
+    { "id": "e_en_rpt_menu", "source": "fsm_send_pdf_en", "target": "main_menu_en", "sourceHandle": "rpt_menu_en", "type": "smoothstep" },
+
+    { "id": "e_hi_rpt", "source": "main_menu_hi", "target": "fsm_verify_api_hi", "sourceHandle": "rpt_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_chk", "source": "fsm_verify_api_hi", "target": "fsm_auth_check_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_ok", "source": "fsm_auth_check_hi", "target": "fsm_report_list_hi", "sourceHandle": "true", "type": "smoothstep" },
+    { "id": "e_hi_rpt_no", "source": "fsm_auth_check_hi", "target": "fsm_unauthorized_hi", "sourceHandle": "false", "type": "smoothstep" },
+    { "id": "e_hi_rpt_unauth_back", "source": "fsm_unauthorized_hi", "target": "main_menu_hi", "sourceHandle": "fsm_unauth_menu_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_period", "source": "fsm_report_list_hi", "target": "fsm_filter_period_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_p_today", "source": "fsm_filter_period_hi", "target": "fsm_filter_scope_hi", "sourceHandle": "period_today", "type": "smoothstep" },
+    { "id": "e_hi_rpt_p_7d", "source": "fsm_filter_period_hi", "target": "fsm_filter_scope_hi", "sourceHandle": "period_7days", "type": "smoothstep" },
+    { "id": "e_hi_rpt_p_mon", "source": "fsm_filter_period_hi", "target": "fsm_filter_scope_hi", "sourceHandle": "period_month", "type": "smoothstep" },
+    { "id": "e_hi_rpt_p_cust", "source": "fsm_filter_period_hi", "target": "fsm_filter_custom_date_hi", "sourceHandle": "period_custom", "type": "smoothstep" },
+    { "id": "e_hi_rpt_cust_next", "source": "fsm_filter_custom_date_hi", "target": "fsm_filter_scope_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_sc_all", "source": "fsm_filter_scope_hi", "target": "fsm_confirm_submit_hi", "sourceHandle": "scope_all_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_sc_mine", "source": "fsm_filter_scope_hi", "target": "fsm_confirm_submit_hi", "sourceHandle": "scope_mine_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_sc_pend", "source": "fsm_filter_scope_hi", "target": "fsm_confirm_submit_hi", "sourceHandle": "scope_pending_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_sub", "source": "fsm_confirm_submit_hi", "target": "fsm_generate_pdf_api_hi", "sourceHandle": "submit_rpt_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_can", "source": "fsm_confirm_submit_hi", "target": "main_menu_hi", "sourceHandle": "cancel_rpt_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_pdf", "source": "fsm_generate_pdf_api_hi", "target": "fsm_send_pdf_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_another", "source": "fsm_send_pdf_hi", "target": "fsm_report_list_hi", "sourceHandle": "rpt_another_hi", "type": "smoothstep" },
+    { "id": "e_hi_rpt_menu", "source": "fsm_send_pdf_hi", "target": "main_menu_hi", "sourceHandle": "rpt_menu_hi", "type": "smoothstep" },
+
+    { "id": "e_or_rpt", "source": "main_menu_or", "target": "fsm_verify_api_or", "sourceHandle": "rpt_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_chk", "source": "fsm_verify_api_or", "target": "fsm_auth_check_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_ok", "source": "fsm_auth_check_or", "target": "fsm_report_list_or", "sourceHandle": "true", "type": "smoothstep" },
+    { "id": "e_or_rpt_no", "source": "fsm_auth_check_or", "target": "fsm_unauthorized_or", "sourceHandle": "false", "type": "smoothstep" },
+    { "id": "e_or_rpt_unauth_back", "source": "fsm_unauthorized_or", "target": "main_menu_or", "sourceHandle": "fsm_unauth_menu_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_period", "source": "fsm_report_list_or", "target": "fsm_filter_period_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_p_today", "source": "fsm_filter_period_or", "target": "fsm_filter_scope_or", "sourceHandle": "period_today", "type": "smoothstep" },
+    { "id": "e_or_rpt_p_7d", "source": "fsm_filter_period_or", "target": "fsm_filter_scope_or", "sourceHandle": "period_7days", "type": "smoothstep" },
+    { "id": "e_or_rpt_p_mon", "source": "fsm_filter_period_or", "target": "fsm_filter_scope_or", "sourceHandle": "period_month", "type": "smoothstep" },
+    { "id": "e_or_rpt_p_cust", "source": "fsm_filter_period_or", "target": "fsm_filter_custom_date_or", "sourceHandle": "period_custom", "type": "smoothstep" },
+    { "id": "e_or_rpt_cust_next", "source": "fsm_filter_custom_date_or", "target": "fsm_filter_scope_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_sc_all", "source": "fsm_filter_scope_or", "target": "fsm_confirm_submit_or", "sourceHandle": "scope_all_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_sc_mine", "source": "fsm_filter_scope_or", "target": "fsm_confirm_submit_or", "sourceHandle": "scope_mine_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_sc_pend", "source": "fsm_filter_scope_or", "target": "fsm_confirm_submit_or", "sourceHandle": "scope_pending_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_sub", "source": "fsm_confirm_submit_or", "target": "fsm_generate_pdf_api_or", "sourceHandle": "submit_rpt_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_can", "source": "fsm_confirm_submit_or", "target": "main_menu_or", "sourceHandle": "cancel_rpt_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_pdf", "source": "fsm_generate_pdf_api_or", "target": "fsm_send_pdf_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_another", "source": "fsm_send_pdf_or", "target": "fsm_report_list_or", "sourceHandle": "rpt_another_or", "type": "smoothstep" },
+    { "id": "e_or_rpt_menu", "source": "fsm_send_pdf_or", "target": "main_menu_or", "sourceHandle": "rpt_menu_or", "type": "smoothstep" },
+
+    { "id": "e_en_grv", "source": "main_menu_en", "target": "grv_name_en", "sourceHandle": "grv_en", "type": "smoothstep" },
+    { "id": "e_en_grv2", "source": "grv_name_en", "target": "grv_dept_en", "type": "smoothstep" },
+    { "id": "e_en_grv3", "source": "grv_dept_en", "target": "grv_desc_en", "type": "smoothstep" },
+    { "id": "e_en_grv4", "source": "grv_desc_en", "target": "grv_evidence_en", "type": "smoothstep" },
+    { "id": "e_en_grv5", "source": "grv_evidence_en", "target": "grv_upload_en", "sourceHandle": "upload_file_en", "type": "smoothstep" },
+    { "id": "e_en_grv6", "source": "grv_evidence_en", "target": "grv_location_choice_en", "sourceHandle": "skip_evidence_en", "type": "smoothstep" },
+    { "id": "e_en_grv7", "source": "grv_upload_en", "target": "grv_location_choice_en", "type": "smoothstep" },
+    { "id": "e_en_grv8", "source": "grv_location_choice_en", "target": "grv_location_en", "sourceHandle": "share_location_en", "type": "smoothstep" },
+    { "id": "e_en_grv9", "source": "grv_location_choice_en", "target": "grv_consent_data_en", "sourceHandle": "skip_location_en", "type": "smoothstep" },
+    { "id": "e_en_grv10", "source": "grv_location_en", "target": "grv_consent_data_en", "type": "smoothstep" },
+    { "id": "e_en_grv11", "source": "grv_consent_data_en", "target": "grv_consent_updates_en", "sourceHandle": "grv_consent_data_yes_en", "type": "smoothstep" },
+    { "id": "e_en_grv12", "source": "grv_consent_data_en", "target": "main_menu_en", "sourceHandle": "grv_consent_data_no_en", "type": "smoothstep" },
+    { "id": "e_en_grv13", "source": "grv_consent_updates_en", "target": "grv_confirm_en", "sourceHandle": "grv_consent_updates_yes_en", "type": "smoothstep" },
+    { "id": "e_en_grv14", "source": "grv_consent_updates_en", "target": "grv_confirm_en", "sourceHandle": "grv_consent_updates_no_en", "type": "smoothstep" },
+    { "id": "e_en_grv15", "source": "grv_confirm_en", "target": "grv_success_en", "sourceHandle": "submit_grv_en", "type": "smoothstep" },
+    { "id": "e_en_grv16", "source": "grv_confirm_en", "target": "main_menu_en", "sourceHandle": "cancel_grv_en", "type": "smoothstep" },
+    { "id": "e_en_grv17", "source": "grv_success_en", "target": "language_selection", "sourceHandle": "back_to_menu_en_success", "type": "smoothstep" },
+
+    { "id": "e_hi_grv", "source": "main_menu_hi", "target": "grv_name_hi", "sourceHandle": "grv_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv2", "source": "grv_name_hi", "target": "grv_dept_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv3", "source": "grv_dept_hi", "target": "grv_desc_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv4", "source": "grv_desc_hi", "target": "grv_evidence_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv5", "source": "grv_evidence_hi", "target": "grv_upload_hi", "sourceHandle": "upload_file_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv6", "source": "grv_evidence_hi", "target": "grv_location_choice_hi", "sourceHandle": "skip_evidence_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv7", "source": "grv_upload_hi", "target": "grv_location_choice_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv8", "source": "grv_location_choice_hi", "target": "grv_location_hi", "sourceHandle": "share_location_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv9", "source": "grv_location_choice_hi", "target": "grv_consent_data_hi", "sourceHandle": "skip_location_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv10", "source": "grv_location_hi", "target": "grv_consent_data_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv11", "source": "grv_consent_data_hi", "target": "grv_consent_updates_hi", "sourceHandle": "grv_consent_data_yes_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv12", "source": "grv_consent_data_hi", "target": "main_menu_hi", "sourceHandle": "grv_consent_data_no_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv13", "source": "grv_consent_updates_hi", "target": "grv_confirm_hi", "sourceHandle": "grv_consent_updates_yes_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv14", "source": "grv_consent_updates_hi", "target": "grv_confirm_hi", "sourceHandle": "grv_consent_updates_no_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv15", "source": "grv_confirm_hi", "target": "grv_success_hi", "sourceHandle": "submit_grv_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv16", "source": "grv_confirm_hi", "target": "main_menu_hi", "sourceHandle": "cancel_grv_hi", "type": "smoothstep" },
+    { "id": "e_hi_grv17", "source": "grv_success_hi", "target": "language_selection", "sourceHandle": "back_to_menu_hi_success", "type": "smoothstep" },
+
+    { "id": "e_or_grv", "source": "main_menu_or", "target": "grv_name_or", "sourceHandle": "grv_or", "type": "smoothstep" },
+    { "id": "e_or_grv2", "source": "grv_name_or", "target": "grv_dept_or", "type": "smoothstep" },
+    { "id": "e_or_grv3", "source": "grv_dept_or", "target": "grv_desc_or", "type": "smoothstep" },
+    { "id": "e_or_grv4", "source": "grv_desc_or", "target": "grv_evidence_or", "type": "smoothstep" },
+    { "id": "e_or_grv5", "source": "grv_evidence_or", "target": "grv_upload_or", "sourceHandle": "upload_file_or", "type": "smoothstep" },
+    { "id": "e_or_grv6", "source": "grv_evidence_or", "target": "grv_location_choice_or", "sourceHandle": "skip_evidence_or", "type": "smoothstep" },
+    { "id": "e_or_grv7", "source": "grv_upload_or", "target": "grv_location_choice_or", "type": "smoothstep" },
+    { "id": "e_or_grv8", "source": "grv_location_choice_or", "target": "grv_location_or", "sourceHandle": "share_location_or", "type": "smoothstep" },
+    { "id": "e_or_grv9", "source": "grv_location_choice_or", "target": "grv_consent_data_or", "sourceHandle": "skip_location_or", "type": "smoothstep" },
+    { "id": "e_or_grv10", "source": "grv_location_or", "target": "grv_consent_data_or", "type": "smoothstep" },
+    { "id": "e_or_grv11", "source": "grv_consent_data_or", "target": "grv_consent_updates_or", "sourceHandle": "grv_consent_data_yes_or", "type": "smoothstep" },
+    { "id": "e_or_grv12", "source": "grv_consent_data_or", "target": "main_menu_or", "sourceHandle": "grv_consent_data_no_or", "type": "smoothstep" },
+    { "id": "e_or_grv13", "source": "grv_consent_updates_or", "target": "grv_confirm_or", "sourceHandle": "grv_consent_updates_yes_or", "type": "smoothstep" },
+    { "id": "e_or_grv14", "source": "grv_consent_updates_or", "target": "grv_confirm_or", "sourceHandle": "grv_consent_updates_no_or", "type": "smoothstep" },
+    { "id": "e_or_grv15", "source": "grv_confirm_or", "target": "grv_success_or", "sourceHandle": "submit_grv_or", "type": "smoothstep" },
+    { "id": "e_or_grv16", "source": "grv_confirm_or", "target": "main_menu_or", "sourceHandle": "cancel_grv_or", "type": "smoothstep" },
+    { "id": "e_or_grv17", "source": "grv_success_or", "target": "language_selection", "sourceHandle": "back_to_menu_or_success", "type": "smoothstep" },
+
+    { "id": "e_en_trk", "source": "main_menu_en", "target": "trk_start_en", "sourceHandle": "trk_en", "type": "smoothstep" },
+    { "id": "e_en_trk2", "source": "trk_start_en", "target": "trk_result_en", "type": "smoothstep" },
+    { "id": "e_hi_trk", "source": "main_menu_hi", "target": "trk_start_hi", "sourceHandle": "trk_hi", "type": "smoothstep" },
+    { "id": "e_hi_trk2", "source": "trk_start_hi", "target": "trk_result_hi", "type": "smoothstep" },
+    { "id": "e_or_trk", "source": "main_menu_or", "target": "trk_start_or", "sourceHandle": "trk_or", "type": "smoothstep" },
+    { "id": "e_or_trk2", "source": "trk_start_or", "target": "trk_result_or", "type": "smoothstep" },
+
+    { "id": "e_en_help", "source": "main_menu_en", "target": "helpdesk_en", "sourceHandle": "help_en", "type": "smoothstep" },
+    { "id": "e_en_help_back", "source": "helpdesk_en", "target": "main_menu_en", "sourceHandle": "back_to_menu_en", "type": "smoothstep" },
+    { "id": "e_hi_help", "source": "main_menu_hi", "target": "helpdesk_hi", "sourceHandle": "help_hi", "type": "smoothstep" },
+    { "id": "e_hi_help_back", "source": "helpdesk_hi", "target": "main_menu_hi", "sourceHandle": "back_to_menu_hi", "type": "smoothstep" },
+    { "id": "e_or_help", "source": "main_menu_or", "target": "helpdesk_or", "sourceHandle": "help_or", "type": "smoothstep" },
+    { "id": "e_or_help_back", "source": "helpdesk_or", "target": "main_menu_or", "sourceHandle": "back_to_menu_or", "type": "smoothstep" }
+  ]
+}

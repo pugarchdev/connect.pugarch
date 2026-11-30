@@ -147,3 +147,77 @@ export async function resolveUserAccess(user: Pick<IUser, '_id' | 'companyId' | 
     permissionsVersion,
   };
 }
+
+/**
+ * Resolves a MongoDB ObjectId or Company slug (e.g. "CMP000001") to a Company ObjectId.
+ */
+export async function resolveCompanyObjectId(
+  companyIdOrSlug: string | mongoose.Types.ObjectId
+): Promise<mongoose.Types.ObjectId | null> {
+  if (!companyIdOrSlug) return null;
+  if (companyIdOrSlug instanceof mongoose.Types.ObjectId) return companyIdOrSlug;
+
+  const raw = String(companyIdOrSlug).trim();
+  if (!raw) return null;
+
+  if (mongoose.Types.ObjectId.isValid(raw)) {
+    return new mongoose.Types.ObjectId(raw);
+  }
+
+  const company = await Company.findOne({ companyId: raw }).select('_id').lean();
+  return company?._id ? new mongoose.Types.ObjectId(company._id.toString()) : null;
+}
+
+export type CompanyAccessSubject = {
+  isSuperAdmin?: boolean;
+  level?: number;
+  companyId?: mongoose.Types.ObjectId | string;
+};
+
+/**
+ * Checks whether the authenticated user can access a specific company's resources.
+ */
+export function hasCompanyAccess(
+  user: CompanyAccessSubject | undefined,
+  targetCompanyId: string | mongoose.Types.ObjectId
+): boolean {
+  if (!user) return false;
+  if (user.isSuperAdmin || user.level === 0) return true;
+  if (!user.companyId) return false;
+  return user.companyId.toString() === targetCompanyId.toString();
+}
+
+/**
+ * Resolves and authorizes a target company ObjectId for tenant-scoped routes.
+ * Non-SuperAdmins are restricted to their own company and receive `forbidden: true` if requesting another.
+ */
+export async function resolveAuthorizedCompanyId(
+  user: CompanyAccessSubject | undefined,
+  requestedCompanyId?: string
+): Promise<{
+  companyObjectId?: mongoose.Types.ObjectId;
+  notFound?: boolean;
+  forbidden?: boolean;
+}> {
+  if (!user) return { forbidden: true };
+
+  if (user.isSuperAdmin || user.level === 0) {
+    if (!requestedCompanyId) return {};
+    const resolved = await resolveCompanyObjectId(requestedCompanyId);
+    if (!resolved) return { notFound: true };
+    return { companyObjectId: resolved };
+  }
+
+  if (!user.companyId) return { forbidden: true };
+  const ownObjectId = new mongoose.Types.ObjectId(user.companyId.toString());
+
+  if (requestedCompanyId) {
+    const resolved = await resolveCompanyObjectId(requestedCompanyId);
+    if (!resolved) return { notFound: true };
+    if (resolved.toString() !== ownObjectId.toString()) {
+      return { forbidden: true };
+    }
+  }
+
+  return { companyObjectId: ownObjectId };
+}

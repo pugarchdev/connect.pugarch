@@ -7,6 +7,10 @@ import CompanyEmailTemplate from '../models/CompanyEmailTemplate';
 import Company from '../models/Company';
 import CompanyWhatsAppTemplate from '../models/CompanyWhatsAppTemplate';
 import ChatbotFlow from '../models/ChatbotFlow';
+import {
+  resolveLocalizedWhatsAppBrandName,
+  shouldPreferLocalizedGrievanceConfirmationForCompany,
+} from '../utils/tenantSettings';
 
 const DEFAULT_WA_MESSAGE_OVERRIDES: Record<string, string> = {
   grievance_reassigned_admin: `*{localizedCompanyBrand}*
@@ -49,44 +53,6 @@ Your grievance {grievanceId} has been rejected. Remarks: {remarks}`
  * Reusable SMTP transporter from env (singleton, fallback)
  */
 let envTransporter: Transporter<SMTPTransport.SentMessageInfo> | null = null;
-
-const JHARSUGUDA_COMPANY_ID = '69ad4c6eb1ad8e405e6c0858';
-
-const isCollectorateJharsugudaCompany = (companyId: string | mongoose.Types.ObjectId): boolean => {
-  if (!companyId) return false;
-  return companyId.toString() === JHARSUGUDA_COMPANY_ID;
-};
-
-const getLocalizedWhatsAppBrandName = (companyName: string, lang: string, companyId?: string | mongoose.Types.ObjectId): string => {
-  if (companyId && !isCollectorateJharsugudaCompany(companyId)) {
-    return companyName || 'Government Digital Portal';
-  } else if (!companyId && !companyName.toLowerCase().includes('jharsuguda')) {
-    return companyName || 'Government Digital Portal';
-  }
-
-  switch (String(lang || 'en').toLowerCase()) {
-    case 'hi':
-      return 'सहज - प्रशासन द्वारा त्वरित पहुंच एवं सहायता, झारसुगुड़ा';
-    case 'or':
-      return 'ସହଜ - ପ୍ରଶାସନ ଦ୍ୱାରା ସ୍ୱିଫ୍ଟ ଆକ୍ସେସ ଏବଂ ସହାୟତା, ଝାରସୁଗୁଡା';
-    default:
-      return 'SAHAJ - Swift Access & Help by Administration, Jharsuguda';
-  }
-};
-
-const shouldPreferLocalizedGrievanceConfirmation = (
-  companyId: string | mongoose.Types.ObjectId,
-  type: 'grievance' | 'appointment',
-  normalizedAction: string,
-  lang: string,
-): boolean => {
-  return (
-    type === 'grievance' &&
-    normalizedAction === 'confirmation' &&
-    ['hi', 'or'].includes(String(lang || 'en').toLowerCase()) &&
-    isCollectorateJharsugudaCompany(companyId)
-  );
-};
 
 const createEnvTransporter = (): Transporter<SMTPTransport.SentMessageInfo> | null => {
   if (envTransporter) return envTransporter;
@@ -630,13 +596,9 @@ export async function getNotificationWhatsAppMessage(
         if (flowMessage && flowMessage.trim()) {
           logger.info(`[WhatsApp Template] Using prioritized message from active flow: ${activeFlow.flowName} (Step: ${stepId})`);
           
-          // Use localized brand name if applicable
-          let resolvedCompanyName = String(data.companyName || '').trim();
-          if (!resolvedCompanyName) {
-            const company = await Company.findById(cid).select('name').lean();
-            resolvedCompanyName = String(company?.name || '').trim();
-          }
-          const localizedBrand = getLocalizedWhatsAppBrandName(resolvedCompanyName, lang, cid);
+          const companyDoc = await Company.findById(cid).select('name branding settings').lean();
+          const resolvedCompanyName = String(data.companyName || companyDoc?.name || '').trim();
+          const localizedBrand = resolveLocalizedWhatsAppBrandName(companyDoc, lang, resolvedCompanyName, cid);
           
           return replacePlaceholders(flowMessage.trim(), {
             ...data,
@@ -650,16 +612,13 @@ export async function getNotificationWhatsAppMessage(
     }
   }
 
-  let resolvedCompanyName = String(data.companyName || '').trim();
+  const companyDoc = await Company.findById(cid).select('name branding settings').lean();
+  const resolvedCompanyName = String(data.companyName || companyDoc?.name || '').trim();
 
-  if (!resolvedCompanyName) {
-    const company = await Company.findById(cid).select('name').lean();
-    resolvedCompanyName = String(company?.name || '').trim();
-  }
-
-  const localizedBrand = getLocalizedWhatsAppBrandName(
-    resolvedCompanyName,
+  const localizedBrand = resolveLocalizedWhatsAppBrandName(
+    companyDoc,
     lang,
+    resolvedCompanyName,
     cid
   );
   const localizedData = {
@@ -682,7 +641,8 @@ export async function getNotificationWhatsAppMessage(
     normalizedAction === 'created' ? `${type}_confirmation` : '',
   ].filter(Boolean);
 
-  const preferLocalizedConfirmation = shouldPreferLocalizedGrievanceConfirmation(
+  const preferLocalizedConfirmation = shouldPreferLocalizedGrievanceConfirmationForCompany(
+    companyDoc,
     cid,
     type,
     normalizedAction,

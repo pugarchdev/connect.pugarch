@@ -1365,7 +1365,19 @@ export async function notifyDepartmentAdminOnCreation(
       }).catch((err) => logger.error("❌ In-App Notification failed:", err));
     }
 
-    // ✅ CONCURRENT NOTIFICATIONS (WhatsApp/Email)
+    // ✅ CONCURRENT NOTIFICATIONS (WhatsApp/Email/Voice)
+    const targetChainIdStr = targetChainId?.toString();
+    const isDirectDepartmentAdmin = (adminUser: any): boolean => {
+      if (!targetChainIdStr) return false;
+      const userDeptIds = [
+        adminUser?.departmentId?.toString(),
+        ...(Array.isArray(adminUser?.departmentIds)
+          ? adminUser.departmentIds.map((id: any) => id?.toString())
+          : []),
+      ].filter(Boolean);
+      return userDeptIds.includes(targetChainIdStr);
+    };
+
     await Promise.allSettled(
       finalAdminsToNotify.map(async ({ user, type }) => {
         try {
@@ -1377,6 +1389,15 @@ export async function notifyDepartmentAdminOnCreation(
           const notificationTasks: Promise<any>[] = [];
           const dashboardUrl = "https://sahaj.pugarch.in/";
           const adminCta = { title: "Access Dashboard", url: dashboardUrl };
+          const isDirectAdmin = isDirectDepartmentAdmin(user);
+          const grievanceObj = data.grievance || {
+            grievanceId: data.grievanceId,
+            citizenName: data.citizenName,
+            citizenPhone: data.citizenPhone,
+            companyId: data.companyId,
+            category: data.category,
+            language: data.language,
+          };
 
           // 📧 Email
           const emailAddress = user.email;
@@ -1443,21 +1464,7 @@ export async function notifyDepartmentAdminOnCreation(
                 });
 
                 // 🚀 WhatsApp: Only for direct department admins (Skip hierarchy for WhatsApp as per request)
-                const userDeptId =
-                  user.departmentId?.toString() ||
-                  user.departmentIds?.[0]?.toString();
-                const isDirectAdmin = userDeptId === targetChainId?.toString();
-
                 if (isDirectAdmin) {
-                  const grievanceObj = data.grievance || {
-                    grievanceId: data.grievanceId,
-                    citizenName: data.citizenName,
-                    citizenPhone: data.citizenPhone,
-                    companyId: data.companyId,
-                    category: data.category,
-                    language: data.language,
-                  };
-
                   await triggerGrievanceEvent({
                     eventKey: "GRIEVANCE_CREATED",
                     companyId: data.companyId,
@@ -1471,22 +1478,6 @@ export async function notifyDepartmentAdminOnCreation(
                     media: media.length > 0 ? media : undefined,
                     buttonParam: dashboardUrl,
                   });
-
-                  const { triggerGrievanceVoiceCall } = await import(
-                    "./voiceHubService"
-                  );
-                  await triggerGrievanceVoiceCall({
-                    grievance: grievanceObj,
-                    admin: user,
-                    departmentName: fullData.departmentName,
-                    subDepartmentName: fullData.subDepartmentName,
-                    language: data.language,
-                  }).catch((voiceErr) =>
-                    logger.error(
-                      "⚠️ [VoiceHub] Grievance voice call failed:",
-                      voiceErr,
-                    ),
-                  );
                 } else {
                   logger.info(
                     `🪜 [Hierarchy] Skipping WhatsApp for hierarchy admin ${user.email} (In-App notification only)`,
@@ -1532,6 +1523,29 @@ export async function notifyDepartmentAdminOnCreation(
               }
             })();
             notificationTasks.push(whatsappTask);
+          }
+
+          // 📞 AI Voice Call (Direct department admin only, independent of WhatsApp opt-in)
+          if (data.type === "grievance" && isDirectAdmin) {
+            const voiceTask = (async () => {
+              const fullData = await populateNotificationData(notificationData);
+              const { triggerGrievanceVoiceCall } = await import(
+                "./voiceHubService"
+              );
+              await triggerGrievanceVoiceCall({
+                grievance: grievanceObj,
+                admin: user,
+                departmentName: fullData.departmentName,
+                subDepartmentName: fullData.subDepartmentName,
+                language: data.language,
+              }).catch((voiceErr) =>
+                logger.error(
+                  "⚠️ [VoiceHub] Grievance voice call failed:",
+                  voiceErr,
+                ),
+              );
+            })();
+            notificationTasks.push(voiceTask);
           }
 
           await Promise.allSettled(notificationTasks);

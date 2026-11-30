@@ -106,11 +106,11 @@ export const DashboardHeader = memo(function DashboardHeader({
                   ) : (
                     <>
                       {isCompanyLevel &&
-                        (isJharsugudaCompany
+                        (isJharsugudaCompany || dashboardBrandTitle !== "Control Panel"
                           ? dashboardBrandTitle
                           : companyName || "...")}
                       {isDepartmentLevel &&
-                        (isJharsugudaCompany
+                        (isJharsugudaCompany || dashboardBrandTitle !== "Control Panel"
                           ? dashboardBrandTitle
                           : "Department")}
                       {!canReadGrievance &&
@@ -125,9 +125,7 @@ export const DashboardHeader = memo(function DashboardHeader({
                 </h1>
                 <div className="flex items-center gap-2 mt-0.5">
                   <p className="text-[9px] sm:text-[11px] lg:text-[14px] text-white/80 font-bold uppercase tracking-[0.1em] sm:tracking-[0.14em] max-w-[40vw] sm:max-w-none whitespace-normal break-words">
-                    {isJharsugudaCompany
-                      ? dashboardBrandSubtitle
-                      : "Control Panel"}
+                    {dashboardBrandSubtitle}
                   </p>
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.6)]" />
                 </div>

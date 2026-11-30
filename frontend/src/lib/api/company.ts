@@ -38,6 +38,22 @@ export interface Company {
   slaSettings?: {
     defaultSlaHours: number;
   };
+  branding?: {
+    brandTitle?: string;
+    brandSubtitle?: string;
+    adminTitle?: string;
+    localizedBrandNames?: {
+      en?: string;
+      hi?: string;
+      or?: string;
+      mr?: string;
+    };
+  };
+  settings?: {
+    allowAdminOverrideFrozenGrievances?: boolean;
+    preferLocalizedGrievanceConfirmation?: boolean;
+    allowOverdueReminder?: boolean;
+  };
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
@@ -59,6 +75,22 @@ export interface CreateCompanyData {
     primaryColor?: string;
     secondaryColor?: string;
     logoUrl?: string;
+  };
+  branding?: {
+    brandTitle?: string;
+    brandSubtitle?: string;
+    adminTitle?: string;
+    localizedBrandNames?: {
+      en?: string;
+      hi?: string;
+      or?: string;
+      mr?: string;
+    };
+  };
+  settings?: {
+    allowAdminOverrideFrozenGrievances?: boolean;
+    preferLocalizedGrievanceConfirmation?: boolean;
+    allowOverdueReminder?: boolean;
   };
   admin?: {
     firstName: string;

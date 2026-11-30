@@ -486,7 +486,8 @@ function detectCycles(nodes: FlowNode[], edges: FlowEdge[]): string[] {
     const sourceNode = nodes.find((n) => n.id === edge.source);
     if (!sourceNode) return false;
 
-    // These handles imply a user must click/interact
+    // Interactive button/list nodes and userInput always wait for user action
+    if (sourceNode.type === 'buttonMessage' || sourceNode.type === 'listMessage') return true;
     if (edge.sourceHandle?.startsWith('button-')) return true;
     if (edge.sourceHandle?.startsWith('row-')) return true;
     

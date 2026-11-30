@@ -2,6 +2,16 @@ type CompanyLike = {
   _id?: string;
   id?: string;
   name?: string | null;
+  branding?: {
+    brandTitle?: string;
+    brandSubtitle?: string;
+    adminTitle?: string;
+  };
+  settings?: {
+    allowAdminOverrideFrozenGrievances?: boolean;
+    preferLocalizedGrievanceConfirmation?: boolean;
+    allowOverdueReminder?: boolean;
+  };
 };
 
 export const TENANT_IDS = {
@@ -52,18 +62,39 @@ export const isCollectorateJharsugudaCompany = (companyId?: any | null, companyN
   return name.toLowerCase().includes("jharsuguda");
 };
 
-export const getDashboardTenantConfig = (companyId?: any | null, companyName?: string | null) => {
-  const isCollectorateJharsuguda = isCollectorateJharsugudaCompany(companyId, companyName);
+export const getDashboardTenantConfig = (
+  companyId?: any | null,
+  companyName?: string | null,
+  company?: CompanyLike | null,
+) => {
+  const isCollectorateJharsuguda = isCollectorateJharsugudaCompany(
+    companyId,
+    companyName || company?.name,
+  );
+
+  const brandTitle =
+    company?.branding?.brandTitle?.trim() ||
+    (isCollectorateJharsuguda ? "SAHAJ" : "Control Panel");
+  const brandSubtitle =
+    company?.branding?.brandSubtitle?.trim() ||
+    (isCollectorateJharsuguda
+      ? "Centralised Grievances Command Center"
+      : "Control Panel");
+  const revertAdminLabel =
+    company?.branding?.adminTitle?.trim() ||
+    (isCollectorateJharsuguda ? "Collector & DM" : "Company Admin");
+  const allowOverdueReminder =
+    typeof company?.settings?.allowOverdueReminder === "boolean"
+      ? company.settings.allowOverdueReminder
+      : isCollectorateJharsuguda;
 
   return {
     isCollectorateJharsuguda,
-    brandTitle: isCollectorateJharsuguda ? "SAHAJ" : "Control Panel",
-    brandSubtitle: isCollectorateJharsuguda
-      ? "Centralised Grievances Command Center"
-      : "Control Panel",
-    revertAdminLabel: isCollectorateJharsuguda ? "Collector & DM" : "Company Admin",
-    revertAdminLabelLower: isCollectorateJharsuguda
-      ? "Collector & DM"
-      : "company admin",
+    brandTitle,
+    brandSubtitle,
+    revertAdminLabel,
+    revertAdminLabelLower:
+      revertAdminLabel === "Company Admin" ? "company admin" : revertAdminLabel,
+    allowOverdueReminder,
   };
 };

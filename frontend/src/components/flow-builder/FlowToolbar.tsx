@@ -19,10 +19,21 @@ import {
   Settings,
   CheckCircle2,
   X,
+  FileCode2,
+  Database,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import axios from "axios";
 import FlowSimulator from "./FlowSimulator";
+import { chatbotFlowApi } from "@/lib/api/chatbotFlow";
+import { BUNDLED_FLOW_TEMPLATES, BundledFlowTemplate } from "@/data/flowTemplatesCatalog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface FlowToolbarProps {
   nodes: FlowNode[];
@@ -119,6 +130,10 @@ export default function FlowToolbar({
   const [flowName, setFlowName] = useState("Untitled Flow");
   const [showSettings, setShowSettings] = useState(false);
   const [showTestDialog, setShowTestDialog] = useState(false);
+  const [showLoadDialog, setShowLoadDialog] = useState(false);
+  const [savedFlows, setSavedFlows] = useState<any[]>([]);
+  const [localDraftFlow, setLocalDraftFlow] = useState<Flow | null>(null);
+  const [loadingSavedId, setLoadingSavedId] = useState<string | null>(null);
 
   // Sync name from props
   useEffect(() => {
@@ -187,40 +202,145 @@ export default function FlowToolbar({
     };
   }, [nodes, edges, handleUndo, handleRedo]);
 
+  const applyFlowPayload = (rawData: any, fallbackName = "Imported Flow"): boolean => {
+    let payload = rawData;
+
+    if (!payload?.nodes && !payload?.steps && payload?.data) {
+      payload = payload.data;
+    }
+    if (Array.isArray(payload)) {
+      payload = payload[0];
+    }
+    if (!payload) {
+      toast.error("Flow data is empty or invalid.");
+      return false;
+    }
+
+    let importedNodes: FlowNode[] = [];
+    let importedEdges: FlowEdge[] = [];
+    let resolvedName = fallbackName;
+    let skippedNodes = 0;
+    let skippedEdges = 0;
+
+    if (payload.nodes && Array.isArray(payload.nodes) && payload.nodes.length > 0) {
+      const mappedNodes = payload.nodes.map((node: any) => {
+        const data = { ...node.data };
+        if (node.type === "userInput" && node.data?.promptMessage) {
+          data.messageText = node.data.promptMessage;
+        }
+        if (node.type === "end" && node.data?.message) {
+          data.endMessage = node.data.message;
+        }
+        if (node.type === "textMessage" && node.data?.text) {
+          data.messageText = node.data.text;
+        }
+        if (node.type === "buttonMessage" && node.data?.text) {
+          data.messageText = node.data.text;
+        }
+        return { ...node, data };
+      });
+      const sanitized = sanitizeImportedFlow(mappedNodes, payload.edges || []);
+      importedNodes = sanitized.nodes;
+      importedEdges = sanitized.edges;
+      skippedNodes = sanitized.skippedNodes;
+      skippedEdges = sanitized.skippedEdges;
+      resolvedName = (
+        payload.metadata?.name ||
+        payload.name ||
+        payload.flowName ||
+        fallbackName
+      ).toString();
+    } else if (payload.steps && Array.isArray(payload.steps)) {
+      const sanitizedData = JSON.parse(
+        JSON.stringify(payload),
+        (_key, value) => (value && typeof value === "object" && value.$oid ? value.$oid : value),
+      );
+      const transformed = transformFromBackendFormat(sanitizedData as BackendFlow);
+      const sanitized = sanitizeImportedFlow(transformed.nodes, transformed.edges);
+      importedNodes = sanitized.nodes;
+      importedEdges = sanitized.edges;
+      skippedNodes = sanitized.skippedNodes;
+      skippedEdges = sanitized.skippedEdges;
+      resolvedName = (transformed.metadata?.name || payload.flowName || fallbackName).toString();
+    } else {
+      toast.error('Unknown flow format. Flow must contain "nodes" or "steps".');
+      return false;
+    }
+
+    if (importedNodes.length === 0) {
+      toast.error("Load failed: no valid nodes were found in this flow.");
+      return false;
+    }
+
+    if (skippedNodes > 0 || skippedEdges > 0) {
+      toast.error(
+        `Loaded with warnings: skipped ${skippedNodes} invalid node(s) and ${skippedEdges} broken connection(s).`,
+      );
+    }
+
+    const resolvedDescription = String(
+      payload.metadata?.description || payload.flowDescription || payload.description || "",
+    );
+    saveToHistory();
+    onNodesChange(importedNodes);
+    onEdgesChange(importedEdges);
+    setFlowName(resolvedName);
+    window.dispatchEvent(
+      new CustomEvent("flow:metaLoaded", {
+        detail: { name: resolvedName, description: resolvedDescription },
+      }),
+    );
+    toast.success(`Flow "${resolvedName}" loaded (${importedNodes.length} nodes)`);
+    return true;
+  };
+
   const handleLoad = async () => {
+    setShowLoadDialog(true);
+    try {
+      const rawDraft = localStorage.getItem("flowbuilder_current_flow");
+      setLocalDraftFlow(rawDraft ? JSON.parse(rawDraft) : null);
+    } catch {
+      setLocalDraftFlow(null);
+    }
+
     try {
       setIsLoading(true);
-      // Try to load from localStorage first as fallback
-      const savedFlow = localStorage.getItem("flowbuilder_current_flow");
-
-      if (savedFlow) {
-        const flow: Flow = JSON.parse(savedFlow);
-        saveToHistory(); // Save current state before loading
-        onNodesChange(flow.nodes || []);
-        onEdgesChange(flow.edges || []);
-        setFlowName(flow.metadata?.name || "Loaded Flow");
-        toast.success("Flow loaded from local storage");
-        return;
-      }
-
-      // Try backend API
-      const response = await axios.get("/api/chatbot-flows");
-
-      if (response.data.success && response.data.flows?.length > 0) {
-        const flow = response.data.flows[0];
-        saveToHistory();
-        onNodesChange(flow.nodes || []);
-        onEdgesChange(flow.edges || []);
-        setFlowName(flow.metadata?.name || "Loaded Flow");
-        toast.success("Flow loaded successfully");
-      } else {
-        toast.error("No saved flows found");
-      }
-    } catch (error: any) {
-      console.error("Load error:", error);
-      toast.error("No saved flows available. Create and save a flow first.");
+      const response = await chatbotFlowApi.getAllFlows();
+      const list = Array.isArray(response?.data) ? response.data : [];
+      setSavedFlows(list);
+    } catch (error) {
+      console.error("Load saved flows error:", error);
+      setSavedFlows([]);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleLoadBundledTemplate = (template: BundledFlowTemplate) => {
+    if (applyFlowPayload(template.flow, template.name)) {
+      setShowLoadDialog(false);
+    }
+  };
+
+  const handleLoadSavedFlow = async (flowSummary: any) => {
+    try {
+      setLoadingSavedId(flowSummary._id);
+      const response = await chatbotFlowApi.getFlowById(flowSummary._id);
+      const fullFlow = response?.data || flowSummary;
+      if (applyFlowPayload(fullFlow, flowSummary.flowName || "Saved Flow")) {
+        setShowLoadDialog(false);
+      }
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || "Failed to load saved flow");
+    } finally {
+      setLoadingSavedId(null);
+    }
+  };
+
+  const handleLoadLocalDraft = () => {
+    if (!localDraftFlow) return;
+    if (applyFlowPayload(localDraftFlow, localDraftFlow.metadata?.name || "Local Draft")) {
+      setShowLoadDialog(false);
     }
   };
 
@@ -361,142 +481,8 @@ export default function FlowToolbar({
       reader.onload = (event) => {
         try {
           const fileContent = event.target?.result as string;
-          let rawData = JSON.parse(fileContent);
-
-          console.log("📦 Importing flow data:", rawData);
-
-          // Support for nested 'data' property if it's a wrapper
-          if (!rawData.nodes && !rawData.steps && rawData.data) {
-            console.log('📁 Detected nested "data" property, unwrapping...');
-            rawData = rawData.data;
-          }
-
-          // Handle case where export is an array (common in DB exports)
-          if (Array.isArray(rawData)) {
-            console.log("📁 Detected array of flows, taking the first one");
-            rawData = rawData[0];
-          }
-
-          if (!rawData) {
-            toast.error("File is empty or invalid.");
-            return;
-          }
-
-          let importedNodes: FlowNode[] = [];
-          let importedEdges: FlowEdge[] = [];
-          let name = "Imported Flow";
-          let skippedNodes = 0;
-          let skippedEdges = 0;
-
-          // Case 1: Standard frontend format ({ nodes: [], edges: [], metadata? })
-          if (rawData.nodes && Array.isArray(rawData.nodes)) {
-            console.log("✅ Found standard frontend format");
-            const mappedNodes = rawData.nodes.map((node: any) => {
-              const data = { ...node.data };
-
-              // Map legacy/external fields
-              if (node.type === "userInput" && node.data?.promptMessage) {
-                data.messageText = node.data.promptMessage;
-              }
-              if (node.type === "end" && node.data?.message) {
-                data.endMessage = node.data.message;
-              }
-              if (node.type === "textMessage" && node.data?.text) {
-                data.messageText = node.data.text;
-              }
-              if (node.type === "buttonMessage" && node.data?.text) {
-                data.messageText = node.data.text;
-              }
-
-              return { ...node, data };
-            });
-            const sanitizedFlow = sanitizeImportedFlow(
-              mappedNodes,
-              rawData.edges || [],
-            );
-            importedNodes = sanitizedFlow.nodes;
-            importedEdges = sanitizedFlow.edges;
-            skippedNodes = sanitizedFlow.skippedNodes;
-            skippedEdges = sanitizedFlow.skippedEdges;
-            name = (
-              rawData.metadata?.name ||
-              rawData.name ||
-              rawData.flowName ||
-              "Imported Flow"
-            ).toString();
-          }
-          // Case 2: Backend format ({ steps: [], triggers: [], flowName: '' })
-          else if (rawData.steps && Array.isArray(rawData.steps)) {
-            console.log("✅ Found backend step format, transforming...");
-
-            // Handle MongoDB $oid objects if present
-            const sanitizedData = JSON.parse(
-              JSON.stringify(rawData),
-              (key, value) => {
-                if (value && typeof value === "object" && value.$oid)
-                  return value.$oid;
-                return value;
-              },
-            );
-
-            const transformed = transformFromBackendFormat(
-              sanitizedData as BackendFlow,
-            );
-            const sanitizedFlow = sanitizeImportedFlow(
-              transformed.nodes,
-              transformed.edges,
-            );
-            importedNodes = sanitizedFlow.nodes;
-            importedEdges = sanitizedFlow.edges;
-            skippedNodes = sanitizedFlow.skippedNodes;
-            skippedEdges = sanitizedFlow.skippedEdges;
-            name = (
-              transformed.metadata?.name || "Imported Backend Flow"
-            ).toString();
-          }
-          // Case 3: Invalid format
-          else {
-            console.error(
-              "❌ Unknown flow format. Keys found:",
-              Object.keys(rawData),
-            );
-            toast.error(
-              'Unknown flow format. File must contain "nodes" or "steps".',
-            );
-            return;
-          }
-
-          console.log(
-            `🔍 Transformation complete: ${importedNodes.length} nodes, ${importedEdges.length} edges`,
-          );
-
-          if (importedNodes.length === 0) {
-            toast.error(
-              "Import failed: no valid nodes were found in this flow file.",
-            );
-            return;
-          }
-
-          if (skippedNodes > 0 || skippedEdges > 0) {
-            console.warn("Skipped invalid import content", {
-              skippedNodes,
-              skippedEdges,
-            });
-            toast.error(
-              `Import warning: skipped ${skippedNodes} invalid node(s) and ${skippedEdges} broken connection(s).`,
-            );
-          }
-
-          // Clear history and update state
-          saveToHistory();
-          onNodesChange(importedNodes);
-          onEdgesChange(importedEdges);
-          setFlowName(name);
-
-          console.log(
-            `✅ State update triggered with ${importedNodes.length} nodes`,
-          );
-          toast.success(`Flow "${name}" imported successfully`);
+          const rawData = JSON.parse(fileContent);
+          applyFlowPayload(rawData, "Imported Flow");
         } catch (error: any) {
           console.error("Import error:", error);
           toast.error(`Invalid flow file: ${error.message}`);
@@ -741,6 +727,127 @@ export default function FlowToolbar({
           onClose={() => setShowTestDialog(false)}
         />
       )}
+
+      {/* Load Template / Saved Flow Dialog */}
+      <Dialog open={showLoadDialog} onOpenChange={setShowLoadDialog}>
+        <DialogContent className="w-[96vw] sm:w-full max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Load Flow Template or Saved Flow</DialogTitle>
+            <DialogDescription>
+              Pick a pre-built company template or load an existing flow saved in the portal.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-5 text-sm">
+            {/* Available Templates */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <FileCode2 className="w-4 h-4 text-indigo-600" />
+                <span>Available Flow Templates ({BUNDLED_FLOW_TEMPLATES.length})</span>
+              </div>
+              <div className="grid grid-cols-1 gap-2">
+                {BUNDLED_FLOW_TEMPLATES.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 hover:border-indigo-300 hover:bg-indigo-50/40 transition-colors"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-semibold text-slate-900 truncate">{tpl.name}</p>
+                      <p className="text-xs text-slate-500 line-clamp-2">{tpl.description}</p>
+                      <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] text-slate-600">
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium">
+                          {tpl.companyLabel}
+                        </span>
+                        <span className="rounded bg-indigo-50 text-indigo-700 px-1.5 py-0.5 font-medium">
+                          {tpl.languages.map((l) => l.toUpperCase()).join(" / ")}
+                        </span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5">
+                          {tpl.nodeCount} nodes • {tpl.edgeCount} links
+                        </span>
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => handleLoadBundledTemplate(tpl)}
+                    >
+                      Use Template
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Saved Flows from Backend */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <Database className="w-4 h-4 text-emerald-600" />
+                <span>Saved Flows ({savedFlows.length})</span>
+              </div>
+              {isLoading ? (
+                <p className="text-xs text-slate-500 py-2">Loading saved flows...</p>
+              ) : savedFlows.length === 0 ? (
+                <p className="text-xs text-slate-500 rounded-lg border border-dashed border-slate-200 p-3">
+                  No saved flows found in database yet. Select a template above or import a JSON file, then click Save.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 max-h-56 overflow-y-auto">
+                  {savedFlows.map((flowItem) => (
+                    <div
+                      key={flowItem._id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 hover:border-emerald-300 hover:bg-emerald-50/30 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="font-semibold text-slate-900 truncate">{flowItem.flowName}</p>
+                          {flowItem.isActive && (
+                            <span className="rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 text-[10px] font-bold">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500">
+                          {flowItem.companyId?.name || "Company"} • {flowItem.flowType || "custom"}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={loadingSavedId === flowItem._id}
+                        onClick={() => handleLoadSavedFlow(flowItem)}
+                      >
+                        {loadingSavedId === flowItem._id ? "Loading..." : "Load Flow"}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Local Browser Draft */}
+            {localDraftFlow && (
+              <div className="space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Local Browser Draft
+                </p>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                  <div>
+                    <p className="font-semibold text-slate-900">
+                      {localDraftFlow.metadata?.name || "Unsaved Draft"}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {localDraftFlow.nodes?.length || 0} nodes saved in this browser
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={handleLoadLocalDraft}>
+                    Restore Draft
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

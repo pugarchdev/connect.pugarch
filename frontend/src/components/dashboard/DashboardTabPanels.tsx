@@ -110,6 +110,13 @@ const LazyEmailConfigTab = dynamic(
   },
 );
 
+const LazyVoiceConfigTab = dynamic(
+  () => import("@/components/superadmin/drilldown/tabs/VoiceConfigTab"),
+  {
+    loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
+  },
+);
+
 const LazyChatbotFlowsTab = dynamic(
   () => import("@/components/superadmin/drilldown/tabs/ChatbotFlowsTab"),
   {
@@ -5427,9 +5434,14 @@ export function DashboardTabPanels(props: DashboardTabPanelsProps) {
                     </>
                   )}
                   {isCompanyAdminOrHigher(user) && (
-                    <TabsContent value="settings" className="space-y-4">
-                      <CompanySettingsTab company={company} onUpdate={handleRefreshData || fetchDashboardData} />
-                    </TabsContent>
+                    <>
+                      <TabsContent value="voice" className="space-y-4">
+                        <LazyVoiceConfigTab companyId={companyIdParam} />
+                      </TabsContent>
+                      <TabsContent value="settings" className="space-y-4">
+                        <CompanySettingsTab company={company} onUpdate={handleRefreshData || fetchDashboardData} />
+                      </TabsContent>
+                    </>
                   )}
                 </CompanyProvider>
               )}

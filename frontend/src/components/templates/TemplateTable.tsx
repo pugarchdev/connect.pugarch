@@ -40,7 +40,7 @@ export default function TemplateTable({ templates, onView, onUse }: TemplateTabl
             <div key={template._id} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <h4 className="text-sm font-bold text-slate-800 break-all">{template.name}</h4>
-                <span className={`px-2 py-1 rounded-full text-[14px] font-bold ${statusStyles[template.status]}`}>
+                <span className={`px-2 py-1 rounded-full text-[14px] font-bold ${statusStyles[template.status] || "bg-slate-100 text-slate-700"}`}>
                   {template.status}
                 </span>
               </div>
@@ -88,7 +88,7 @@ export default function TemplateTable({ templates, onView, onUse }: TemplateTabl
                 <tr key={template._id} className="border-t border-slate-100">
                   <td className="px-4 py-3 font-medium text-slate-800 max-w-[260px] break-all">{template.name}</td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-1 rounded-full text-xs font-bold ${statusStyles[template.status]}`}>
+                    <span className={`px-2 py-1 rounded-full text-xs font-bold ${statusStyles[template.status] || "bg-slate-100 text-slate-700"}`}>
                       {template.status}
                     </span>
                   </td>

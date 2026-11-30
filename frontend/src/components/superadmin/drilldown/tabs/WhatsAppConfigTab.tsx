@@ -21,9 +21,13 @@ import {
   EyeOff,
   Copy,
   Check,
+  UploadCloud,
+  CheckCircle2,
+  Clock,
+  XCircle,
 } from "lucide-react";
 import { useWhatsappConfig } from "@/lib/query/useWhatsappConfig";
-import { useCachedQuery } from "@/lib/query/cache";
+import { useCachedQuery, useQueryCache } from "@/lib/query/cache";
 import { templateAPI } from "@/lib/api/template";
 import { whatsappAPI } from "@/lib/api/whatsapp";
 import toast from "react-hot-toast";
@@ -31,14 +35,23 @@ import LoadingSpinner from "@/components/ui/LoadingSpinner";
 import TemplateFilters from "@/components/templates/TemplateFilters";
 import TemplateTable from "@/components/templates/TemplateTable";
 import TemplateDrawer from "@/components/templates/TemplateDrawer";
-import { WhatsAppTemplate } from "@/types/whatsappTemplate";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ProvisionTemplateResult, WhatsAppTemplate } from "@/types/whatsappTemplate";
 
 interface WhatsAppConfigTabProps {
   companyId: string;
 }
 
 const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
-  const { data: config, isLoading: loadingConfig } = useWhatsappConfig(companyId);
+  const { data: config, isLoading: loadingConfig, refetch: refetchConfig } = useWhatsappConfig(companyId);
+  const { invalidate } = useQueryCache();
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -51,6 +64,14 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
   const [sendingTemplate, setSendingTemplate] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [editingConfig, setEditingConfig] = useState(false);
+  const [autoProvisionOnSave, setAutoProvisionOnSave] = useState(true);
+  const [isProvisionOpen, setIsProvisionOpen] = useState(false);
+  const [provisioning, setProvisioning] = useState(false);
+  const [provisionLanguage, setProvisionLanguage] = useState("en");
+  const [provisionIncludeMedia, setProvisionIncludeMedia] = useState(true);
+  const [provisionIncludeOtp, setProvisionIncludeOtp] = useState(false);
+  const [provisionDashboardUrl, setProvisionDashboardUrl] = useState("");
+  const [provisionResult, setProvisionResult] = useState<ProvisionTemplateResult | null>(null);
   const [configForm, setConfigForm] = useState({
     phoneNumber: "",
     displayPhoneNumber: "",
@@ -124,6 +145,17 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
   });
 
   const templates = useMemo(() => templatesResponse?.data ?? [], [templatesResponse?.data]);
+  const templateStats = useMemo(() => {
+    let approved = 0;
+    let pending = 0;
+    let rejected = 0;
+    for (const t of templates) {
+      if (t.status === "APPROVED") approved += 1;
+      else if (t.status === "PENDING") pending += 1;
+      else if (t.status === "REJECTED") rejected += 1;
+    }
+    return { approved, pending, rejected, total: templates.length };
+  }, [templates]);
   const languages = useMemo(
     () => Array.from(new Set(templates.map((template) => template.language))),
     [templates],
@@ -146,6 +178,38 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
       toast.error(error?.response?.data?.message || "Failed to sync templates");
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleProvisionTemplates = async (dryRun: boolean) => {
+    try {
+      setProvisioning(true);
+      const res = await templateAPI.provisionTemplates({
+        companyId,
+        language: provisionLanguage,
+        includeMedia: provisionIncludeMedia,
+        includeOtp: provisionIncludeOtp,
+        dryRun,
+        ...(provisionDashboardUrl.trim() ? { dashboardUrl: provisionDashboardUrl.trim() } : {}),
+      });
+      if (res?.data) {
+        setProvisionResult(res.data);
+        const { created, skipped, failed } = res.data.summary;
+        if (dryRun) {
+          toast.success(`Dry run complete: ${skipped} ready to review`);
+        } else {
+          triggerRefresh();
+          if (failed > 0) {
+            toast.error(`Submitted ${created} template(s), ${skipped} skipped, ${failed} failed`);
+          } else {
+            toast.success(`Submitted ${created} template(s) to Meta for review (${skipped} skipped)`);
+          }
+        }
+      }
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || error?.message || "Failed to provision Meta templates");
+    } finally {
+      setProvisioning(false);
     }
   };
 
@@ -186,24 +250,44 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
         accessToken: configForm.accessToken.trim(),
         verifyToken: configForm.verifyToken.trim(),
         webhookSecret: configForm.webhookSecret.trim(),
+        autoProvisionTemplates: autoProvisionOnSave,
+        provisionOptions: {
+          language: provisionLanguage,
+          includeMedia: provisionIncludeMedia,
+          includeOtp: provisionIncludeOtp,
+        },
       };
 
+      const wasCreatingNew = creatingNew;
       let response;
-      if (creatingNew) {
+      if (wasCreatingNew) {
         response = await whatsappAPI.saveConfig(payload);
         setCreatingNew(false);
       } else {
         response = await whatsappAPI.updateConfig(config!._id, payload);
       }
-      
+
       setEditingConfig(false);
-      toast.success(response?.message || `WhatsApp configuration ${creatingNew ? "created" : "updated"}`);
-      
-      // Invalidate the config query to refetch the new data
-      import("@/lib/query/cache").then(({ queryCache }) => {
-        const cacheKey = JSON.stringify(["whatsapp-config", companyId]);
-        queryCache.delete(cacheKey);
-      });
+      toast.success(response?.message || `WhatsApp configuration ${wasCreatingNew ? "created" : "updated"}`);
+
+      const tp = response?.templateProvisioning;
+      if (tp?.attempted) {
+        if (tp.success && tp.data) {
+          setProvisionResult(tp.data);
+          const { created, skipped, failed } = tp.data.summary;
+          if (failed > 0) {
+            toast.error(`Auto-provision: ${created} submitted, ${skipped} skipped, ${failed} failed`);
+          } else {
+            toast.success(`Meta templates: ${created} submitted for review, ${skipped} skipped & synced`);
+          }
+        } else if (tp.error) {
+          toast.error(`Config saved, but template auto-provision failed: ${tp.error}`);
+        }
+      }
+
+      invalidate(JSON.stringify(["whatsapp-config", companyId]));
+      await refetchConfig();
+      triggerRefresh();
     } catch (error: any) {
       toast.error(error?.response?.data?.message || `Failed to ${creatingNew ? "create" : "update"} WhatsApp configuration`);
     } finally {
@@ -258,6 +342,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
             onClick={() => {
               setCreatingNew(true);
               setEditingConfig(true);
+              setAutoProvisionOnSave(true);
             }}
           >
             Configure WhatsApp Now
@@ -317,7 +402,14 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                   </Button>
                 </>
               ) : (
-                <Button size="sm" variant="outline" onClick={() => setEditingConfig(true)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setAutoProvisionOnSave(false);
+                    setEditingConfig(true);
+                  }}
+                >
                   Edit Configuration
                 </Button>
               )}
@@ -524,6 +616,26 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                 </button>
               </div>
             </div>
+
+            {isActuallyEditing && (
+              <div className="sm:col-span-2 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5 flex items-start gap-3">
+                <input
+                  id="auto-provision-templates"
+                  type="checkbox"
+                  checked={autoProvisionOnSave}
+                  onChange={(e) => setAutoProvisionOnSave(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <label htmlFor="auto-provision-templates" className="cursor-pointer space-y-0.5">
+                  <span className="block text-xs font-bold text-slate-900">
+                    Auto-submit &amp; sync default Meta templates on Save
+                  </span>
+                  <span className="block text-[12px] text-slate-600">
+                    Automatically submits missing grievance &amp; media templates to Meta for review using this WABA ID and token, then syncs them into the portal.
+                  </span>
+                </label>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -538,17 +650,66 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                     Template Management Dashboard
                   </CardTitle>
                   <CardDescription>
-                    View and sync templates, map variables, validate readiness, and send previews.
+                    Submit default templates to Meta for approval, sync statuses, map variables, and send previews.
                   </CardDescription>
                 </div>
-                <Button onClick={handleSync} disabled={syncing} className="w-full sm:w-auto">
-                  <RefreshCw className={`w-4 h-4 mr-2 ${syncing ? "animate-spin" : ""}`} />
-                  {syncing ? "Syncing..." : "🔄 Sync Templates"}
-                </Button>
+                <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+                  <Button
+                    variant="outline"
+                    onClick={() => setIsProvisionOpen(true)}
+                    disabled={provisioning || syncing}
+                    className="w-full sm:w-auto border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                  >
+                    <UploadCloud className="w-4 h-4 mr-2" />
+                    Submit Default Templates
+                  </Button>
+                  <Button onClick={handleSync} disabled={syncing || provisioning} className="w-full sm:w-auto">
+                    <RefreshCw className={`w-4 h-4 mr-2 ${syncing ? "animate-spin" : ""}`} />
+                    {syncing ? "Syncing..." : "Sync Templates"}
+                  </Button>
+                </div>
               </div>
             </CardHeader>
 
             <CardContent className="p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 font-semibold text-emerald-700">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Approved: {templateStats.approved}
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 font-semibold text-amber-700">
+                  <Clock className="w-3.5 h-3.5" />
+                  Pending Meta Review: {templateStats.pending}
+                </span>
+                {templateStats.rejected > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 border border-red-200 px-3 py-1 font-semibold text-red-700">
+                    <XCircle className="w-3.5 h-3.5" />
+                    Rejected: {templateStats.rejected}
+                  </span>
+                )}
+              </div>
+
+              {provisionResult && !isProvisionOpen && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-indigo-950">
+                      Last Meta Provisioning ({provisionResult.dryRun ? "Dry Run" : "Submitted"}): {provisionResult.summary.created} created, {provisionResult.summary.skipped} skipped, {provisionResult.summary.failed} failed
+                    </p>
+                    <p className="text-indigo-800">
+                      Meta reviews Utility templates automatically (usually within minutes). Click &ldquo;Sync Templates&rdquo; to refresh approval status.
+                    </p>
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <Button size="sm" variant="outline" onClick={() => setIsProvisionOpen(true)}>
+                      View Details
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setProvisionResult(null)}>
+                      Dismiss
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               <TemplateFilters
                 search={search}
                 status={status}
@@ -613,6 +774,132 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
         onSaveMapping={handleSaveMapping}
         onSend={handleSendTemplate}
       />
+
+      <Dialog open={isProvisionOpen} onOpenChange={setIsProvisionOpen}>
+        <DialogContent className="w-[96vw] sm:w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Submit Default Meta Templates</DialogTitle>
+            <DialogDescription>
+              Automatically submit missing grievance &amp; media templates to Meta WABA{" "}
+              <span className="font-semibold text-slate-700">{config?.businessAccountId || "-"}</span>{" "}
+              for review and sync them into this company.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Template Language
+                </label>
+                <select
+                  value={provisionLanguage}
+                  onChange={(e) => setProvisionLanguage(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800"
+                >
+                  <option value="en">English (en)</option>
+                  <option value="hi">Hindi (hi)</option>
+                  <option value="or">Odia (or)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Dashboard Button URL (Optional)
+                </label>
+                <input
+                  type="url"
+                  value={provisionDashboardUrl}
+                  onChange={(e) => setProvisionDashboardUrl(e.target.value)}
+                  placeholder="https://connect.pugarch.in/"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 cursor-pointer hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={provisionIncludeMedia}
+                  onChange={(e) => setProvisionIncludeMedia(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+                <span className="text-xs">
+                  <strong className="block text-slate-800">Include Media Templates</strong>
+                  <span className="text-slate-500">Submits media_image_v1, media_document_v1 (and media_video_v1 if sample exists)</span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 cursor-pointer hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={provisionIncludeOtp}
+                  onChange={(e) => setProvisionIncludeOtp(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+                <span className="text-xs">
+                  <strong className="block text-slate-800">Include OTP Template</strong>
+                  <span className="text-slate-500">Submits number_admin_v1_ for WhatsApp OTP verification</span>
+                </span>
+              </label>
+            </div>
+
+            {provisionResult && (
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-700">
+                  <span>
+                    {provisionResult.dryRun ? "Dry Run Preview" : "Submission & Sync Results"}
+                  </span>
+                  <span>
+                    Created: {provisionResult.summary.created} • Skipped: {provisionResult.summary.skipped} • Failed: {provisionResult.summary.failed}
+                  </span>
+                </div>
+                <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+                  {provisionResult.results.map((item) => (
+                    <div key={`${item.name}-${item.language}`} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-800 truncate">{item.name}</p>
+                        {item.reason && <p className="text-[11px] text-slate-500">{item.reason}</p>}
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          item.status === "CREATED"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : item.status === "FAILED"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-slate-100 text-slate-700"
+                        }`}
+                      >
+                        {item.status}{item.metaStatus ? ` (${item.metaStatus})` : ""}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={provisioning}
+              onClick={() => handleProvisionTemplates(true)}
+            >
+              Preview (Dry Run)
+            </Button>
+            <Button
+              type="button"
+              disabled={provisioning}
+              onClick={() => handleProvisionTemplates(false)}
+            >
+              <UploadCloud className="w-4 h-4 mr-2" />
+              {provisioning ? "Submitting to Meta..." : "Submit to Meta & Sync"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

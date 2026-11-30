@@ -11,6 +11,7 @@ import {
   LocateFixed,
   Mail,
   MessageSquare,
+  PhoneCall,
   Power,
   RefreshCw,
   Settings,
@@ -150,6 +151,7 @@ export function DashboardNavigation({
             { value: "email", label: "Email", icon: Mail },
             { value: "roles", label: "Roles", icon: Shield },
           ] : []),
+          { value: "voice", label: "Voice AI", icon: PhoneCall },
           { value: "settings", label: "Settings", icon: Settings },
         ]
       : [];
