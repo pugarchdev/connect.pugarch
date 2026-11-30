@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { isSuperAdmin } from "@/lib/permissions";
@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiClient } from "@/lib/api/client";
+import { chatbotFlowApi } from "@/lib/api/chatbotFlow";
+import { useQueryCache } from "@/lib/query/cache";
 import toast from "react-hot-toast";
 import {
   ArrowLeft,
@@ -29,11 +31,18 @@ import {
   Loader2,
   Zap,
   RefreshCw,
+  AlertCircle,
 } from "lucide-react";
 import LoadingSpinner from "@/components/ui/LoadingSpinner";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { useFlows } from "@/lib/query/useFlows";
 import { useWhatsappConfig } from "@/lib/query/useWhatsappConfig";
+
+const getApiErrorMessage = (error: any, fallback: string): string =>
+  error?.response?.data?.message ||
+  error?.response?.data?.error ||
+  error?.message ||
+  fallback;
 
 export default function ChatbotFlowsPage() {
   const params = useParams();
@@ -41,13 +50,19 @@ export default function ChatbotFlowsPage() {
   const { user } = useAuth();
   const companyId = params.id as string;
   const { company } = useCompanyContext();
-  const { data: cachedFlows, isLoading: flowsLoading } = useFlows(companyId);
+  const { setQueryData } = useQueryCache();
+  const {
+    data: cachedFlows,
+    isLoading: flowsLoading,
+    error: flowsQueryError,
+  } = useFlows(companyId);
   const { data: cachedWhatsappConfig } = useWhatsappConfig(companyId);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedFlows);
   const [refreshing, setRefreshing] = useState(false);
-  const [flows, setFlows] = useState<any[]>([]);
-  const [whatsappConfig, setWhatsappConfig] = useState<any>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [flows, setFlows] = useState<any[]>(Array.isArray(cachedFlows) ? cachedFlows : []);
+  const [whatsappConfig, setWhatsappConfig] = useState<any>(cachedWhatsappConfig || null);
   const [hasDefaultFlows, setHasDefaultFlows] = useState<boolean>(false);
   const [checkingDefaults, setCheckingDefaults] = useState(false);
   const [activeTab, setActiveTab] = useState<"your-flows" | "templates">(
@@ -56,49 +71,152 @@ export default function ChatbotFlowsPage() {
   // Per-button loading: stores { flowId, action } for the currently-loading button
   const [loadingAction, setLoadingAction] = useState<{
     flowId: string;
-    action: string;
+    action: "duplicate" | "set-active" | "delete";
   } | null>(null);
-  const [confirmDialog, setConfirmDialog] = useState<any>({
+  const [navigatingKey, setNavigatingKey] = useState<string | null>(null);
+
+  const inFlightLocksRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mutationEpochRef = useRef(0);
+  const fetchSeqRef = useRef(0);
+
+  const [confirmDialog, setConfirmDialog] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    loadingText?: string;
+    variant: "danger" | "warning" | "info";
+    error: string | null;
+    onConfirm: () => void | Promise<void>;
+  }>({
     isOpen: false,
     title: "",
     message: "",
+    confirmText: "Confirm",
+    loadingText: "Processing...",
+    variant: "danger",
+    error: null,
     onConfirm: () => {},
   });
 
   useEffect(() => {
-    if (!isSuperAdmin(user)) {
-      router.push("/superadmin/dashboard");
-      return;
-    }
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- run when companyId/role change only
-  }, [companyId, user]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    };
+  }, []);
 
-  useEffect(() => {
-    if (cachedFlows) {
-      setFlows(cachedFlows);
-      setLoading(false);
-    }
-  }, [cachedFlows]);
+  const acquireLock = useCallback((key: string): boolean => {
+    if (inFlightLocksRef.current.has(key)) return false;
+    inFlightLocksRef.current.add(key);
+    return true;
+  }, []);
 
-  useEffect(() => {
-    if (cachedWhatsappConfig !== undefined) {
-      setWhatsappConfig(cachedWhatsappConfig);
-    }
-  }, [cachedWhatsappConfig]);
+  const releaseLock = useCallback((key: string): void => {
+    inFlightLocksRef.current.delete(key);
+  }, []);
 
-  const fetchData = async (silent = false) => {
-    try {
-      if (silent) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-      // Check if default flows exist
-      try {
-        const defaultsRes = await apiClient.get(
-          `/chatbot-flows/company/${companyId}/has-defaults`,
+  const startNavigation = useCallback(
+    (key: string, href: string) => {
+      if (!acquireLock(`nav:${key}`)) return;
+      setNavigatingKey(key);
+      router.push(href);
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+      navTimerRef.current = setTimeout(() => {
+        releaseLock(`nav:${key}`);
+        if (isMountedRef.current) {
+          setNavigatingKey((curr) => (curr === key ? null : curr));
+        }
+      }, 4000);
+    },
+    [acquireLock, releaseLock, router],
+  );
+
+  const applyFlowsMutation = useCallback(
+    (updater: (prev: any[]) => any[]) => {
+      mutationEpochRef.current += 1;
+      fetchSeqRef.current += 1;
+      setFlows((prev) => updater(prev));
+      if (companyId) {
+        setQueryData<any[]>(["flows", companyId], (prevCache) =>
+          updater(Array.isArray(prevCache) ? prevCache : []),
         );
+      }
+    },
+    [companyId, setQueryData],
+  );
+
+  const checkDefaults = useCallback(async () => {
+    if (!companyId) return;
+    try {
+      const defaultsRes = await apiClient.get(
+        `/chatbot-flows/company/${companyId}/has-defaults`,
+      );
+      if (!isMountedRef.current) return;
+      if (defaultsRes?.success) {
+        setHasDefaultFlows(defaultsRes.hasDefaults || false);
+      } else if (
+        defaultsRes &&
+        typeof (defaultsRes as any).hasDefaults === "boolean"
+      ) {
+        setHasDefaultFlows((defaultsRes as any).hasDefaults);
+      }
+    } catch (err) {
+      console.warn("⚠️ Failed to check default flows:", err);
+    }
+  }, [companyId]);
+
+  const fetchData = useCallback(
+    async (silent = false, manual = false, force = false) => {
+      if (!companyId) return;
+      if (!force && inFlightLocksRef.current.has("fetch")) return;
+
+      const seq = ++fetchSeqRef.current;
+      const epoch = mutationEpochRef.current;
+      inFlightLocksRef.current.add("fetch");
+
+      try {
+        if (silent) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
+
+        const [flowsRes, defaultsRes] = await Promise.all([
+          chatbotFlowApi.getFlows(companyId),
+          apiClient
+            .get(`/chatbot-flows/company/${companyId}/has-defaults`)
+            .catch((err) => {
+              console.warn("⚠️ Failed to check default flows:", err);
+              return null;
+            }),
+        ]);
+
+        if (
+          !isMountedRef.current ||
+          seq !== fetchSeqRef.current ||
+          epoch !== mutationEpochRef.current
+        ) {
+          return;
+        }
+
+        if (flowsRes?.success) {
+          const nextFlows = Array.isArray(flowsRes.data) ? flowsRes.data : [];
+          setFlows(nextFlows);
+          setQueryData(["flows", companyId], nextFlows);
+          setFetchError(null);
+          if (manual) {
+            toast.success("Flows refreshed", { duration: 1500 });
+          }
+        } else {
+          const msg = flowsRes?.message || "Failed to load flows";
+          setFetchError(msg);
+          if (manual || !silent) toast.error(msg);
+        }
+
         if (defaultsRes?.success) {
           setHasDefaultFlows(defaultsRes.hasDefaults || false);
         } else if (
@@ -107,179 +225,272 @@ export default function ChatbotFlowsPage() {
         ) {
           setHasDefaultFlows((defaultsRes as any).hasDefaults);
         }
-      } catch (defaultsError: any) {
-        console.warn("⚠️ Failed to check default flows:", defaultsError);
+      } catch (error: any) {
+        if (
+          !isMountedRef.current ||
+          seq !== fetchSeqRef.current ||
+          epoch !== mutationEpochRef.current
+        ) {
+          return;
+        }
+        const msg = getApiErrorMessage(error, "Failed to load page data");
+        console.error("Failed to load data:", error);
+        setFetchError(msg);
+        if (manual || !silent) toast.error(msg);
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          releaseLock("fetch");
+          if (isMountedRef.current) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        }
       }
-    } catch (error: any) {
-      console.error("Failed to load data:", error);
-      toast.error("Failed to load page data");
-    } finally {
-      setLoading(flowsLoading);
-      setRefreshing(false);
+    },
+    [companyId, releaseLock, setQueryData],
+  );
+
+  useEffect(() => {
+    if (!isSuperAdmin(user)) {
+      router.push("/superadmin/dashboard");
+      return;
     }
-  };
+    checkDefaults();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run when companyId/role change only
+  }, [companyId, user]);
+
+  useEffect(() => {
+    if (Array.isArray(cachedFlows) && mutationEpochRef.current === 0) {
+      setFlows(cachedFlows);
+      setLoading(false);
+      setFetchError(null);
+    } else if (!flowsLoading && flowsQueryError && mutationEpochRef.current === 0) {
+      const msg = getApiErrorMessage(flowsQueryError, "Failed to load flows");
+      setFetchError(msg);
+      setLoading(false);
+    } else if (!flowsLoading) {
+      setLoading(false);
+    }
+  }, [cachedFlows, flowsLoading, flowsQueryError]);
+
+  useEffect(() => {
+    if (cachedWhatsappConfig !== undefined) {
+      setWhatsappConfig(cachedWhatsappConfig);
+    }
+  }, [cachedWhatsappConfig]);
 
   const handleCreateFlow = () => {
-    router.push(`/superadmin/company/${companyId}/chatbot-flows/create`);
+    startNavigation("create", `/superadmin/company/${companyId}/chatbot-flows/create`);
   };
 
   const handleGenerateDefaultFlows = async () => {
+    if (!acquireLock("generate-defaults")) return;
     try {
       setCheckingDefaults(true);
       const res = await apiClient.post(
         `/chatbot-flows/company/${companyId}/generate-defaults`,
       );
+      if (!isMountedRef.current) return;
 
-      if (res.success) {
+      if (res?.success) {
         if (res.alreadyExists) {
           toast.success(
             res.message ||
               "Default flows already exist and are available in the list below",
-            { duration: 1000 },
+            { duration: 2500 },
           );
         } else {
           toast.success(
             res.message ||
               `Generated ${res.data?.length || 0} default flow(s) successfully`,
-            { duration: 1000 },
+            { duration: 2500 },
           );
         }
         setHasDefaultFlows(true);
-        fetchData(true); // Silent refresh
+        mutationEpochRef.current += 1;
+        void fetchData(true, false, true);
       } else {
-        toast.error(res.message || "Failed to generate default flows");
+        toast.error(res?.message || "Failed to generate default flows");
       }
     } catch (error: any) {
+      if (!isMountedRef.current) return;
       console.error("❌ Failed to generate default flows:", error);
-      const errorMessage =
-        error.response?.data?.message ||
-        error.message ||
-        "Failed to generate default flows";
+      const errorMessage = getApiErrorMessage(error, "Failed to generate default flows");
 
-      // If it's a 400 error saying flows exist, treat it as success and refresh
       if (
-        error.response?.status === 400 &&
+        error?.response?.status === 400 &&
         errorMessage.includes("already exist")
       ) {
         toast.success("Default flows already exist. Refreshing list...", {
-          duration: 1000,
+          duration: 2500,
         });
         setHasDefaultFlows(true);
-        fetchData(true);
+        mutationEpochRef.current += 1;
+        void fetchData(true, false, true);
       } else {
         toast.error(errorMessage);
       }
     } finally {
-      setCheckingDefaults(false);
+      releaseLock("generate-defaults");
+      if (isMountedRef.current) {
+        setCheckingDefaults(false);
+      }
     }
   };
 
   const handleEditFlow = (flowId: string) => {
-    router.push(
-      `/superadmin/company/${companyId}/chatbot-flows/${flowId}/edit`,
-    );
+    if (!flowId) return;
+    startNavigation(`edit:${flowId}`, `/superadmin/company/${companyId}/chatbot-flows/${flowId}/edit`);
   };
 
   const handleViewFlow = (flowId: string) => {
-    router.push(
-      `/superadmin/company/${companyId}/chatbot-flows/${flowId}/edit`,
-    );
+    if (!flowId) return;
+    startNavigation(`view:${flowId}`, `/superadmin/company/${companyId}/chatbot-flows/${flowId}/edit`);
   };
 
   const handleDuplicateFlow = async (flowId: string) => {
+    if (!flowId) {
+      toast.error("Invalid flow ID");
+      return;
+    }
+    const lockKey = `flow:${flowId}`;
+    if (!acquireLock(lockKey)) return;
+
     try {
       setLoadingAction({ flowId, action: "duplicate" });
       const res = await apiClient.post(`/chatbot-flows/${flowId}/duplicate`);
-      if (res.success) {
+      if (!isMountedRef.current) return;
+
+      if (res?.success) {
         toast.success(res.message || "Flow duplicated successfully", {
-          duration: 1000,
+          duration: 2500,
         });
-        fetchData(true);
+        if (res.data) {
+          applyFlowsMutation((prev) => [res.data, ...prev]);
+        } else {
+          mutationEpochRef.current += 1;
+        }
+        void fetchData(true, false, true);
       } else {
-        toast.error(res.message || "Failed to duplicate flow");
+        toast.error(res?.message || "Failed to duplicate flow");
       }
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Failed to duplicate flow");
+      if (isMountedRef.current) {
+        toast.error(getApiErrorMessage(error, "Failed to duplicate flow"));
+      }
     } finally {
-      setLoadingAction(null);
+      releaseLock(lockKey);
+      if (isMountedRef.current) {
+        setLoadingAction(null);
+      }
     }
   };
 
   /** One-click: activate flow + deactivate others + sync WhatsApp activeFlows */
   const handleSetActiveFlow = async (flowId: string) => {
+    if (!flowId) {
+      toast.error("Invalid flow ID");
+      return;
+    }
+    const lockKey = `flow:${flowId}`;
+    const activeLockKey = "set-active:global";
+    if (inFlightLocksRef.current.has(activeLockKey) || !acquireLock(lockKey)) return;
+    inFlightLocksRef.current.add(activeLockKey);
+
     try {
       setLoadingAction({ flowId, action: "set-active" });
       const res = await apiClient.post(
         `/chatbot-flows/${flowId}/set-active-flow`,
       );
+      if (!isMountedRef.current) return;
+
       if (res?.success) {
         toast.success(
           res.message || "Flow activated and assigned successfully",
-          {
-            duration: 1000,
-          },
+          { duration: 2500 },
         );
-        fetchData(true);
+        applyFlowsMutation((prev) =>
+          prev.map((f) => ({ ...f, isActive: String(f._id) === String(flowId) })),
+        );
+        void fetchData(true, false, true);
       } else {
         toast.error(res?.message || "Failed to set active flow");
       }
     } catch (error: any) {
-      toast.error(
-        error.response?.data?.message ||
-          error.message ||
-          "Failed to set active flow",
-      );
+      if (isMountedRef.current) {
+        toast.error(getApiErrorMessage(error, "Failed to set active flow"));
+      }
     } finally {
-      setLoadingAction(null);
+      releaseLock(lockKey);
+      releaseLock(activeLockKey);
+      if (isMountedRef.current) {
+        setLoadingAction(null);
+      }
     }
   };
-  const handleDeleteFlow = async (flowId: string) => {
+
+  const handleDeleteFlow = (flowId: string, flowName?: string) => {
     if (!flowId) {
       toast.error("Invalid flow ID");
       return;
     }
+    if (inFlightLocksRef.current.has(`flow:${flowId}`) || confirmDialog.isOpen) {
+      return;
+    }
 
+    const label = flowName ? `"${flowName}"` : "this chatbot flow";
     setConfirmDialog({
       isOpen: true,
       title: "Delete Flow",
-      message:
-        "Are you sure you want to delete this chatbot flow? This action cannot be undone.",
+      message: `Are you sure you want to delete ${label}? This action cannot be undone.`,
+      confirmText: "Confirm",
+      loadingText: "Deleting...",
       variant: "danger",
+      error: null,
       onConfirm: async () => {
+        const lockKey = `flow:${flowId}`;
+        if (!acquireLock(lockKey)) return;
+
+        setConfirmDialog((prev) => ({ ...prev, error: null }));
+        setLoadingAction({ flowId, action: "delete" });
+
         try {
-          setLoadingAction({ flowId, action: "delete" });
-          console.log("🗑️ Deleting flow:", flowId);
-
           const res = await apiClient.delete(`/chatbot-flows/${flowId}`);
-          console.log("📥 Delete response:", res);
+          if (!isMountedRef.current) return;
 
-          if (res?.success === true) {
+          if (res?.success === true || res?.data?.success) {
             toast.success(res.message || "Flow deleted successfully", {
-              duration: 1000,
+              duration: 2500,
             });
-            fetchData(true);
-          } else if (res?.data?.success) {
-            toast.success("Flow deleted successfully", { duration: 1000 });
-            fetchData(true);
+            applyFlowsMutation((prev) =>
+              prev.filter((f) => String(f._id) !== String(flowId)),
+            );
+            setConfirmDialog((prev) => ({ ...prev, isOpen: false, error: null }));
+            void fetchData(true, false, true);
           } else {
-            toast.error(res?.message || "Failed to delete flow");
+            const msg = res?.message || "Failed to delete flow";
+            setConfirmDialog((prev) => ({ ...prev, error: msg }));
+            toast.error(msg);
           }
         } catch (error: any) {
-          console.error("❌ Failed to delete flow:", error);
-          if (error.response?.status === 404) {
-            toast.error("Flow not found. It may have already been deleted.");
-          } else if (error.response?.status === 400) {
-            toast.error(error.response?.data?.message || "Invalid flow ID");
-          } else {
-            toast.error(
-              error.response?.data?.message ||
-                error.message ||
-                "Failed to delete flow",
+          if (!isMountedRef.current) return;
+          if (error?.response?.status === 404) {
+            applyFlowsMutation((prev) =>
+              prev.filter((f) => String(f._id) !== String(flowId)),
             );
+            setConfirmDialog((prev) => ({ ...prev, isOpen: false, error: null }));
+            toast.success("Flow was already deleted. List updated.", { duration: 2500 });
+            void fetchData(true, false, true);
+          } else {
+            const msg = getApiErrorMessage(error, "Failed to delete flow");
+            setConfirmDialog((prev) => ({ ...prev, error: msg }));
+            toast.error(msg);
           }
         } finally {
-          setLoadingAction(null);
-          setConfirmDialog((prev: any) => ({ ...prev, isOpen: false }));
+          releaseLock(lockKey);
+          if (isMountedRef.current) {
+            setLoadingAction(null);
+          }
         }
       },
     });
@@ -297,20 +508,14 @@ export default function ChatbotFlowsPage() {
 
   const isActionLoading = (flowId: string, action: string) =>
     loadingAction?.flowId === flowId && loadingAction?.action === action;
+  const isFlowBusy = (flowId: string) =>
+    loadingAction?.flowId === flowId ||
+    navigatingKey === `edit:${flowId}` ||
+    navigatingKey === `view:${flowId}`;
+  const isActivatingAny = loadingAction?.action === "set-active";
 
   return (
     <div className="min-h-screen bg-slate-50/50 relative">
-      {/* Refresh overlay: shows only when silently reloading data */}
-      {refreshing && (
-        <div className="fixed inset-0 z-50 bg-white/40 backdrop-blur-[2px] flex items-center justify-center pointer-events-none">
-          <div className="bg-white rounded-2xl shadow-xl px-6 py-4 flex items-center gap-3 border border-slate-200">
-            <Loader2 className="w-5 h-5 text-indigo-600 animate-spin" />
-            <span className="text-sm font-semibold text-slate-700">
-              Updating...
-            </span>
-          </div>
-        </div>
-      )}
       {/* Header with Dark Slate Theme */}
       <header className="bg-slate-900 sticky top-0 z-50 shadow-2xl border-b border-slate-800">
         <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZGVmcz48cGF0dGVybiBpZD0iYSIgcGF0dGVyblVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBwYXR0ZXJuVHJhbnNmb3JtPSJyb3RhdGUoNDUpIj48cGF0aCBkPSJNLTEwIDMwaDYwdjJoLTYweiIgZmlsbD0icmdiYSgyNTUsMjU1LDI1NSwwLjA1KSIvPjwvcGF0dGVybj48L2RlZnM+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0idXJsKCNhKSIvPjwvc3ZnPg==')] opacity-10"></div>
@@ -341,7 +546,8 @@ export default function ChatbotFlowsPage() {
             </div>
             <div className="flex w-full md:w-auto items-center justify-end gap-2">
               <Button
-                onClick={() => fetchData()}
+                type="button"
+                onClick={() => fetchData(true, true)}
                 variant="outline"
                 className="h-9 sm:h-10 px-3 bg-white text-slate-700 border-slate-200 hover:bg-slate-50 rounded-xl transition-all"
                 title="Refresh Flows"
@@ -350,11 +556,22 @@ export default function ChatbotFlowsPage() {
                 <RefreshCw className={`w-4 h-4 ${(loading || refreshing) ? "animate-spin" : ""}`} />
               </Button>
               <Button
+                type="button"
                 onClick={handleCreateFlow}
-                className="h-9 sm:h-10 px-4 sm:px-6 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition-all shadow-lg shadow-indigo-900/20 font-bold text-[15px] uppercase tracking-wider border-0"
+                disabled={navigatingKey !== null}
+                className="h-9 sm:h-10 px-4 sm:px-6 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition-all shadow-lg shadow-indigo-900/20 font-bold text-[15px] uppercase tracking-wider border-0 disabled:opacity-70"
               >
-                <Plus className="w-4 h-4 mr-2" />
-                Create Flow
+                {navigatingKey === "create" ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    Opening...
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4 mr-2" />
+                    Create Flow
+                  </>
+                )}
               </Button>
             </div>
           </div>
@@ -363,6 +580,34 @@ export default function ChatbotFlowsPage() {
 
       <main className="max-w-[1600px] mx-auto w-full px-4 py-4">
         <div className="space-y-6">
+          {fetchError && (
+            <div
+              role="alert"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700"
+            >
+              <div className="flex items-center gap-2 font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>{fetchError}</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => fetchData(true, true)}
+                disabled={refreshing}
+                className="h-7 border-rose-200 bg-white text-rose-700 hover:bg-rose-100 self-end sm:self-auto"
+              >
+                {refreshing ? (
+                  <>
+                    <Loader2 className="w-3 h-3 mr-1.5 animate-spin" />
+                    Retrying...
+                  </>
+                ) : (
+                  "Retry"
+                )}
+              </Button>
+            </div>
+          )}
           {/* Active Flow Info */}
           {whatsappConfig && whatsappConfig._id && whatsappConfig.isActive && (
             <Card className="rounded-xl border border-slate-200 shadow-sm overflow-hidden bg-white">
@@ -609,39 +854,63 @@ export default function ChatbotFlowsPage() {
                               </div>
                               <div className="flex items-center gap-2 ml-4 flex-wrap">
                                 <Button
+                                  type="button"
                                   size="sm"
                                   variant="outline"
                                   onClick={() => handleViewFlow(flow._id)}
+                                  disabled={isFlowBusy(flow._id) || navigatingKey !== null}
                                   title="View Flow"
-                                  className="rounded-xl border-blue-200 hover:bg-blue-50 hover:border-blue-300"
+                                  className="rounded-xl border-blue-200 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-50"
                                 >
-                                  <Eye className="w-4 h-4 text-blue-600" />
+                                  {navigatingKey === `view:${flow._id}` ? (
+                                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                                  ) : (
+                                    <Eye className="w-4 h-4 text-blue-600" />
+                                  )}
                                 </Button>
                                 <Button
+                                  type="button"
                                   size="sm"
                                   variant="outline"
                                   onClick={() => handleEditFlow(flow._id)}
+                                  disabled={isFlowBusy(flow._id) || navigatingKey !== null}
                                   title="Edit Flow"
-                                  className="rounded-xl border-purple-200 hover:bg-purple-50 hover:border-purple-300"
+                                  className="rounded-xl border-purple-200 hover:bg-purple-50 hover:border-purple-300 disabled:opacity-50"
                                 >
-                                  <Edit className="w-4 h-4 text-purple-600" />
+                                  {navigatingKey === `edit:${flow._id}` ? (
+                                    <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
+                                  ) : (
+                                    <Edit className="w-4 h-4 text-purple-600" />
+                                  )}
                                 </Button>
                                 <Button
+                                  type="button"
                                   size="sm"
                                   variant="outline"
                                   onClick={() => handleDuplicateFlow(flow._id)}
+                                  disabled={isFlowBusy(flow._id)}
                                   title="Duplicate Flow"
-                                  className="rounded-xl border-indigo-200 hover:bg-indigo-50 hover:border-indigo-300"
+                                  className="rounded-xl border-indigo-200 hover:bg-indigo-50 hover:border-indigo-300 disabled:opacity-50"
                                 >
-                                  <Copy className="w-4 h-4 text-indigo-600" />
+                                  {isActionLoading(flow._id, "duplicate") ? (
+                                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                                  ) : (
+                                    <Copy className="w-4 h-4 text-indigo-600" />
+                                  )}
                                 </Button>
                                 <Button
+                                  type="button"
                                   size="sm"
                                   variant="destructive"
-                                  onClick={() => handleDeleteFlow(flow._id)}
-                                  disabled={isActionLoading(flow._id, "delete")}
+                                  onClick={() =>
+                                    handleDeleteFlow(
+                                      flow._id,
+                                      flow.flowName || flow.name,
+                                    )
+                                  }
+                                  disabled={isFlowBusy(flow._id)}
                                   title="Delete Flow"
-                                  className="rounded-xl bg-red-600 hover:bg-red-700 min-w-[2.5rem]"
+                                  className="rounded-xl bg-red-600 hover:bg-red-700 min-w-[2.5rem] disabled:opacity-50"
                                 >
                                   {isActionLoading(flow._id, "delete") ? (
                                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -690,15 +959,13 @@ export default function ChatbotFlowsPage() {
                                   </span>
                                 ) : (
                                   <Button
+                                    type="button"
                                     size="sm"
                                     onClick={() =>
                                       handleSetActiveFlow(flow._id)
                                     }
-                                    disabled={isActionLoading(
-                                      flow._id,
-                                      "set-active",
-                                    )}
-                                    className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl min-w-[160px] font-semibold text-[15px] uppercase tracking-wider shadow-md shadow-indigo-900/20"
+                                    disabled={isFlowBusy(flow._id) || isActivatingAny}
+                                    className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl min-w-[160px] font-semibold text-[15px] uppercase tracking-wider shadow-md shadow-indigo-900/20 disabled:opacity-65"
                                   >
                                     {isActionLoading(flow._id, "set-active") ? (
                                       <>
@@ -752,13 +1019,24 @@ export default function ChatbotFlowsPage() {
                               <Workflow className="w-6 h-6 text-purple-600" />
                             </div>
                             <Button
+                              type="button"
                               size="sm"
                               variant="ghost"
-                              onClick={() => handleDeleteFlow(template._id)}
-                              className="text-red-600 hover:bg-red-50 rounded-lg"
+                              onClick={() =>
+                                handleDeleteFlow(
+                                  template._id,
+                                  template.name || template.flowName,
+                                )
+                              }
+                              disabled={isFlowBusy(template._id)}
+                              className="text-red-600 hover:bg-red-50 rounded-lg disabled:opacity-50"
                               title="Delete Template"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              {isActionLoading(template._id, "delete") ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-4 h-4" />
+                              )}
                             </Button>
                           </div>
                           <CardTitle className="text-lg font-bold text-gray-900">
@@ -785,10 +1063,19 @@ export default function ChatbotFlowsPage() {
                               </span>
                             </div>
                             <Button
+                              type="button"
                               onClick={() => handleDuplicateFlow(template._id)}
-                              className="w-full bg-purple-600 hover:bg-purple-700 text-white rounded-xl mt-4"
+                              disabled={isFlowBusy(template._id)}
+                              className="w-full bg-purple-600 hover:bg-purple-700 text-white rounded-xl mt-4 disabled:opacity-70"
                             >
-                              Use Template
+                              {isActionLoading(template._id, "duplicate") ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                  Instantiating...
+                                </>
+                              ) : (
+                                "Use Template"
+                              )}
                             </Button>
                           </div>
                         </CardContent>
@@ -803,10 +1090,17 @@ export default function ChatbotFlowsPage() {
 
       <ConfirmDialog
         isOpen={confirmDialog.isOpen}
-        onCancel={() => setConfirmDialog({ ...confirmDialog, isOpen: false })}
+        onCancel={() => {
+          if (loadingAction?.action === "delete") return;
+          setConfirmDialog((prev) => ({ ...prev, isOpen: false, error: null }));
+        }}
         onConfirm={confirmDialog.onConfirm}
         title={confirmDialog.title}
         message={confirmDialog.message}
+        confirmText={confirmDialog.confirmText}
+        loadingText={confirmDialog.loadingText}
+        error={confirmDialog.error}
+        isLoading={loadingAction?.action === "delete"}
         variant={confirmDialog.variant}
       />
     </div>

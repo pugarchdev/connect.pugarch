@@ -10,41 +10,67 @@ type CacheEntry<T> = {
 };
 
 export const queryCache = new Map<string, CacheEntry<unknown>>();
+const keyEpochs = new Map<string, number>();
+let globalEpoch = 0;
+
+function getKeyEpoch(key: string): number {
+  return globalEpoch + (keyEpochs.get(key) ?? 0);
+}
+
+function bumpKeyEpoch(key: string): void {
+  keyEpochs.set(key, (keyEpochs.get(key) ?? 0) + 1);
+}
 
 type QueryProviderValue = {
   invalidate: (prefix?: string) => void;
+  setQueryData: <T>(queryKey: any[], updater: T | ((prev: T | undefined) => T)) => void;
 };
 
-const QueryContext = createContext<QueryProviderValue>({
-  invalidate: (prefix?: string) => {
-    if (!prefix) {
-      queryCache.clear();
-      return;
-    }
+function invalidateCache(prefix?: string) {
+  if (!prefix) {
+    globalEpoch += 1;
+    queryCache.clear();
+    return;
+  }
 
-    for (const key of Array.from(queryCache.keys())) {
-      if (key.startsWith(prefix)) {
-        queryCache.delete(key);
-      }
+  bumpKeyEpoch(prefix);
+  for (const key of Array.from(queryCache.keys())) {
+    if (key.startsWith(prefix)) {
+      bumpKeyEpoch(key);
+      queryCache.delete(key);
     }
-  },
+  }
+}
+
+function setCacheQueryData<T>(
+  queryKey: any[],
+  updater: T | ((prev: T | undefined) => T),
+) {
+  const key = JSON.stringify(queryKey);
+  bumpKeyEpoch(key);
+  const existing = queryCache.get(key) as CacheEntry<T> | undefined;
+  const nextData =
+    typeof updater === "function"
+      ? (updater as (prev: T | undefined) => T)(existing?.data)
+      : updater;
+
+  queryCache.set(key, {
+    data: nextData,
+    error: undefined,
+    updatedAt: Date.now(),
+  });
+}
+
+const QueryContext = createContext<QueryProviderValue>({
+  invalidate: invalidateCache,
+  setQueryData: setCacheQueryData,
 });
 
 export function QueryProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<QueryProviderValue>(
     () => ({
-      invalidate: (prefix?: string) => {
-        if (!prefix) {
-          queryCache.clear();
-          return;
-        }
-
-        for (const key of Array.from(queryCache.keys())) {
-          if (key.startsWith(prefix)) {
-            queryCache.delete(key);
-          }
-        }
-      },
+      invalidate: invalidateCache,
+      setQueryData: setCacheQueryData,
     }),
     [],
   );
@@ -80,12 +106,12 @@ export function useCachedQuery<T>({
   const [error, setError] = useState<unknown>(initialEntry?.error);
   const [isLoading, setIsLoading] = useState<boolean>(enabled && !isFresh);
 
-    const queryFnRef = React.useRef(queryFn);
-    queryFnRef.current = queryFn;
-    const activeKeyRef = React.useRef(key);
-    activeKeyRef.current = key;
+  const queryFnRef = React.useRef(queryFn);
+  queryFnRef.current = queryFn;
+  const activeKeyRef = React.useRef(key);
+  activeKeyRef.current = key;
 
-    useEffect(() => {
+  useEffect(() => {
     if (!enabled) {
       setIsLoading(false);
       return;
@@ -107,38 +133,46 @@ export function useCachedQuery<T>({
 
     let cancelled = false;
     setIsLoading(true);
+    const startEpoch = getKeyEpoch(key);
 
     const pendingPromise =
       cached?.promise ??
       queryFnRef.current().then((result) => {
-        queryCache.set(key, {
-          data: result,
-          error: undefined,
-          updatedAt: Date.now(),
-        });
+        // Never re-populate the cache with stale data if invalidated or mutated in-flight
+        if (getKeyEpoch(key) === startEpoch) {
+          queryCache.set(key, {
+            data: result,
+            error: undefined,
+            updatedAt: Date.now(),
+          });
+        }
         return result;
       });
 
-    queryCache.set(key, {
-      ...cached,
-      promise: pendingPromise,
-      updatedAt: cached?.updatedAt ?? 0,
-    });
+    if (!cached?.promise) {
+      queryCache.set(key, {
+        ...cached,
+        promise: pendingPromise,
+        updatedAt: cached?.updatedAt ?? 0,
+      });
+    }
 
     pendingPromise
       .then((result) => {
-        if (cancelled) return;
+        if (cancelled || getKeyEpoch(key) !== startEpoch) return;
         setData(result);
         setError(undefined);
         setIsLoading(false);
       })
       .catch((err) => {
-        queryCache.set(key, {
-          data: undefined,
-          error: err,
-          updatedAt: Date.now(),
-        });
-        if (cancelled) return;
+        if (getKeyEpoch(key) === startEpoch) {
+          queryCache.set(key, {
+            data: undefined,
+            error: err,
+            updatedAt: Date.now(),
+          });
+        }
+        if (cancelled || getKeyEpoch(key) !== startEpoch) return;
         setError(err);
         setIsLoading(false);
       });
@@ -155,11 +189,13 @@ export function useCachedQuery<T>({
     refetch: async (options?: { silent?: boolean }) => {
       const refetchKey = key;
       const silent = Boolean(options?.silent);
+      const startEpoch = getKeyEpoch(refetchKey);
       if (!silent) {
         setIsLoading(true);
       }
       try {
         const result = await queryFnRef.current();
+        if (getKeyEpoch(refetchKey) !== startEpoch) return;
         queryCache.set(refetchKey, {
           data: result,
           error: undefined,
@@ -169,7 +205,9 @@ export function useCachedQuery<T>({
         setData(result);
         setError(undefined);
       } catch (err) {
-        if (activeKeyRef.current !== refetchKey) return;
+        if (activeKeyRef.current !== refetchKey || getKeyEpoch(refetchKey) !== startEpoch) {
+          return;
+        }
         if (!silent) {
           setError(err);
         }
