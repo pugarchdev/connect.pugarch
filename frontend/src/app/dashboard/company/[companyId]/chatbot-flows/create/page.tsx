@@ -151,7 +151,7 @@ export default function CreateFlowPage() {
         setSaving(false);
       }
     },
-    [flowName, flowDescription, companyId, isEditing, editFlowId, user, router, searchParams],
+    [flowName, flowDescription, flowIsActive, companyId, isEditing, editFlowId, user, router, searchParams],
   );
 
   const handleSaveClick = () => {

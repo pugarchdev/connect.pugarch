@@ -85,6 +85,8 @@ export const bucket = storage.bucket(process.env.GCS_BUCKET_NAME || 'chatbot-med
 export const configureGCS = async (): Promise<void> => {
   try {
     const [exists] = await bucket.exists();
+    let bucketCreated = false;
+
     if (!exists) {
       logger.info(`🏗️ Creating GCS bucket: ${bucket.name}`);
       try {
@@ -92,41 +94,56 @@ export const configureGCS = async (): Promise<void> => {
           location: 'ASIA', // Optimized for India (JHARSGUDA context)
           storageClass: 'STANDARD',
         });
+        bucketCreated = true;
         logger.info(`✅ GCS bucket ${bucket.name} created`);
       } catch (createErr: any) {
         logger.warn(`⚠️ Could not create GCS bucket ${bucket.name}: ${createErr.message}`);
       }
     }
 
-    // Configure CORS (isolated with try/catch to gracefully handle concurrent update code 9)
+    const forceSync = process.env.GCS_FORCE_BUCKET_SYNC === 'true';
+    let hasCors = false;
     try {
-      logger.info(`⚙️ Configuring CORS for ${bucket.name}...`);
-      await bucket.setCorsConfiguration([
-        {
-          maxAgeSeconds: 3600,
-          method: ['GET', 'HEAD', 'PUT', 'POST', 'DELETE', 'OPTIONS'],
-          origin: ['*'], // Allow all origins for the portal dashboard
-          responseHeader: [
-            'Content-Type',
-            'Authorization',
-            'Content-Length',
-            'User-Agent',
-            'x-goog-resumable',
-            'ETag',
-          ],
-        },
-      ]);
-      logger.info(`✅ GCS CORS configured for ${bucket.name}`);
-    } catch (corsErr: any) {
-      logger.warn(`⚠️ Non-fatal: Could not update CORS for ${bucket.name} (might have concurrent metadata update or IAM restriction): ${corsErr.message}`);
+      const [metadata] = await bucket.getMetadata();
+      hasCors = Array.isArray(metadata?.cors) && metadata.cors.length > 0;
+    } catch (metaErr: any) {
+      logger.warn(`⚠️ Could not read GCS metadata for ${bucket.name}: ${metaErr.message}`);
     }
 
-    // Ensure public read access (isolated with try/catch for Uniform Bucket-Level Access)
-    try {
-      await bucket.makePublic();
-      logger.info(`🔓 GCS bucket ${bucket.name} is now public (allUsers: Storage Object Viewer)`);
-    } catch (e: any) {
-      logger.warn(`⚠️ Non-fatal: Could not make bucket public (might already be public or Uniform Bucket-Level Access is enforced): ${e.message}`);
+    // Configure CORS only when missing, newly created, or explicitly requested
+    // (avoids concurrent storage.buckets.update code 9 errors on serverless cold starts)
+    if (bucketCreated || forceSync || !hasCors) {
+      try {
+        logger.info(`⚙️ Configuring CORS for ${bucket.name}...`);
+        await bucket.setCorsConfiguration([
+          {
+            maxAgeSeconds: 3600,
+            method: ['GET', 'HEAD', 'PUT', 'POST', 'DELETE', 'OPTIONS'],
+            origin: ['*'], // Allow all origins for the portal dashboard
+            responseHeader: [
+              'Content-Type',
+              'Authorization',
+              'Content-Length',
+              'User-Agent',
+              'x-goog-resumable',
+              'ETag',
+            ],
+          },
+        ]);
+        logger.info(`✅ GCS CORS configured for ${bucket.name}`);
+      } catch (corsErr: any) {
+        logger.warn(`⚠️ Non-fatal: Could not update CORS for ${bucket.name} (might have concurrent metadata update or IAM restriction): ${corsErr.message}`);
+      }
+    }
+
+    // Ensure public read access only when bucket is newly created or explicitly requested
+    if (bucketCreated || forceSync) {
+      try {
+        await bucket.makePublic();
+        logger.info(`🔓 GCS bucket ${bucket.name} is now public (allUsers: Storage Object Viewer)`);
+      } catch (e: any) {
+        logger.warn(`⚠️ Non-fatal: Could not make bucket public (might already be public or Uniform Bucket-Level Access is enforced): ${e.message}`);
+      }
     }
 
     logger.info(`✅ GCS configuration check completed for ${bucket.name}`);

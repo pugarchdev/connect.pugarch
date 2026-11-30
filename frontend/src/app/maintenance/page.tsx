@@ -90,18 +90,18 @@ export default function MaintenancePage() {
         toast.error('Could not reach the server. Retrying shortly...');
       }
     } finally {
-      if (isManual && status !== 'healthy') {
+      if (isManual) {
         setTimeout(() => {
           setStatus((prev) => (prev === 'healthy' ? 'healthy' : 'idle'));
         }, 800);
       }
     }
-  }, [status]);
+  }, []);
 
   // Initial check on mount
   useEffect(() => {
     checkHealthStatus(false);
-  }, []);
+  }, [checkHealthStatus]);
 
   // Periodic auto-check every 8 seconds
   useEffect(() => {
