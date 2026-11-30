@@ -6,11 +6,13 @@ import {
   CheckCircle2,
   Hash,
   PhoneCall,
+  Play,
   Plus,
   RotateCcw,
   Save,
   Settings,
   Sparkles,
+  Square,
   Trash2,
   Volume2,
 } from "lucide-react";
@@ -121,6 +123,7 @@ export default function VoiceConfigTab({ companyId }: VoiceConfigTabProps) {
   const [saving, setSaving] = useState(false);
   const [platformEnabled, setPlatformEnabled] = useState(true);
   const [showPlatformSettings, setShowPlatformSettings] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [hasVoiceModule, setHasVoiceModule] = useState(false);
   const [companyName, setCompanyName] = useState("");
   const [activeTrigger, setActiveTrigger] = useState<TriggerKey>("citizen_grievance_created");
@@ -157,6 +160,88 @@ export default function VoiceConfigTab({ companyId }: VoiceConfigTabProps) {
   useEffect(() => {
     void loadConfig();
   }, [loadConfig]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const handlePreviewVoice = () => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      toast.error("Your browser does not support speech preview");
+      return;
+    }
+
+    const synth = window.speechSynthesis;
+    if (previewing) {
+      synth.cancel();
+      setPreviewing(false);
+      return;
+    }
+
+    if (!config) return;
+    const activeCfg = config.triggers[activeTrigger];
+    const useHindi =
+      config.defaultLanguage === "hi-IN" && Boolean(activeCfg.scripts.hi?.trim());
+    const rawText = useHindi
+      ? activeCfg.scripts.hi || ""
+      : activeCfg.scripts.en || "";
+
+    const sampleText = rawText
+      .replace(/\{\{citizenName\}\}/g, "Aarav Sharma")
+      .replace(/\{\{adminName\}\}/g, "Rajesh Verma")
+      .replace(/\{\{grievanceCode\}\}/g, "GRV 1042")
+      .replace(/\{\{departmentName\}\}/g, "Water Supply")
+      .replace(/\{\{companyName\}\}/g, companyName || "Portal")
+      .trim();
+
+    if (!sampleText) {
+      toast.error("Enter a script below to preview the voice");
+      return;
+    }
+
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(sampleText);
+
+    const voiceLangMap: Record<string, string> = {
+      "Polly.Aditi": useHindi ? "hi-IN" : "en-IN",
+      "Polly.Raveena": "en-IN",
+      "Polly.Matthew": "en-US",
+      "Polly.Joanna": "en-US",
+      "Polly.Joey": "en-US",
+      "Polly.Brian": "en-GB",
+      "Polly.Amy": "en-GB",
+    };
+    const targetLang = voiceLangMap[config.voice] || config.defaultLanguage || "en-IN";
+    utterance.lang = targetLang;
+
+    const isMale = ["MAN", "Polly.Matthew", "Polly.Joey", "Polly.Brian"].includes(
+      config.voice
+    );
+    const available = synth.getVoices();
+    const langPrefix = targetLang.split("-")[0].toLowerCase();
+    const langMatches = available.filter(
+      (v) =>
+        v.lang.toLowerCase() === targetLang.toLowerCase() ||
+        v.lang.toLowerCase().startsWith(`${langPrefix}-`)
+    );
+    const genderMatch = langMatches.find((v) =>
+      isMale
+        ? /male|david|mark|daniel|george|ravi|hemant|prabhat|guy|brian|matthew|joey/i.test(v.name)
+        : /female|zira|hazel|susan|heera|kalpana|swara|neerja|aditi|raveena|joanna|amy|aria/i.test(v.name)
+    );
+    if (genderMatch || langMatches[0]) {
+      utterance.voice = genderMatch || langMatches[0];
+    }
+
+    utterance.onend = () => setPreviewing(false);
+    utterance.onerror = () => setPreviewing(false);
+    setPreviewing(true);
+    synth.speak(utterance);
+  };
 
   const handleSave = async (overrides?: { enableModule?: boolean; enabled?: boolean }) => {
     if (!config) return;
@@ -392,17 +477,41 @@ export default function VoiceConfigTab({ companyId }: VoiceConfigTabProps) {
         <CardContent className="pt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-slate-700">TTS Voice</Label>
-            <select
-              value={config.voice}
-              onChange={(e) => handleVoiceChange(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm"
-            >
-              {voices.map((v) => (
-                <option key={v.value} value={v.value}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-2">
+              <select
+                value={config.voice}
+                onChange={(e) => handleVoiceChange(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm"
+              >
+                {voices.map((v) => (
+                  <option key={v.value} value={v.value}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handlePreviewVoice}
+                className="h-10 px-3 rounded-xl border-slate-200 shrink-0 text-xs font-bold"
+                title="Preview active script in browser"
+              >
+                {previewing ? (
+                  <>
+                    <Square className="w-3.5 h-3.5 mr-1.5 text-rose-600" />
+                    Stop
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
+                    Preview
+                  </>
+                )}
+              </Button>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Browser voice preview is approximate; live calls use Plivo / Amazon Polly.
+            </p>
             {selectedVoiceMeta && !selectedVoiceMeta.languages.includes("en-IN") && (
               <p className="text-[11px] text-indigo-600">
                 Auto-uses {config.defaultLanguage} for {config.voice}
