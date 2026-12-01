@@ -1,0 +1,139 @@
+import mongoose, { Document, Schema } from 'mongoose';
+
+export interface IPlatformIntegrationConfig extends Document {
+  key: string;
+  name: string;
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  authHeader: 'x-api-key' | 'authorization-bearer';
+  timeoutMs: number;
+  updatedBy?: mongoose.Types.ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const PlatformIntegrationConfigSchema = new Schema<IPlatformIntegrationConfig>(
+  {
+    key: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      lowercase: true,
+    },
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+      default: 'External Integration',
+    },
+    enabled: {
+      type: Boolean,
+      default: false,
+    },
+    baseUrl: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    apiKey: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    authHeader: {
+      type: String,
+      enum: ['x-api-key', 'authorization-bearer'],
+      default: 'x-api-key',
+    },
+    timeoutMs: {
+      type: Number,
+      default: 5000,
+      min: 500,
+      max: 60000,
+    },
+    updatedBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+export interface ResolvedIntegrationConfig {
+  key: string;
+  name: string;
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  authHeader: 'x-api-key' | 'authorization-bearer';
+  timeoutMs: number;
+  source: 'database' | 'env';
+}
+
+const PlatformIntegrationConfig = mongoose.model<IPlatformIntegrationConfig>(
+  'PlatformIntegrationConfig',
+  PlatformIntegrationConfigSchema
+);
+
+/**
+ * Resolves effective external integration settings by key (e.g., 'safai').
+ * Database settings (configured in SuperAdmin UI) take precedence over .env values.
+ */
+export async function getEffectiveIntegrationConfig(
+  key: string
+): Promise<ResolvedIntegrationConfig> {
+  const normalizedKey = key.trim().toLowerCase();
+  const doc = await PlatformIntegrationConfig.findOne({ key: normalizedKey }).lean();
+
+  const envBaseUrl =
+    normalizedKey === 'saafai'
+      ? (process.env.SAAFAI_API_BASE_URL || '').trim().replace(/\/+$/, '')
+      : '';
+  const envApiKey =
+    normalizedKey === 'saafai'
+      ? (process.env.SAHAJ_INTEGRATION_API_KEY || '').trim()
+      : '';
+
+  if (!doc) {
+    return {
+      key: normalizedKey,
+      name: normalizedKey === 'saafai' ? 'Saafai' : normalizedKey,
+      enabled: Boolean(envBaseUrl && envApiKey),
+      baseUrl: envBaseUrl,
+      apiKey: envApiKey,
+      authHeader: 'x-api-key',
+      timeoutMs: 5000,
+      source: 'env',
+    };
+  }
+
+  return {
+    key: doc.key,
+    name: doc.name || (normalizedKey === 'saafai' ? 'Saafai' : normalizedKey),
+    enabled: Boolean(doc.enabled),
+    baseUrl: (doc.baseUrl || envBaseUrl).trim().replace(/\/+$/, ''),
+    apiKey: (doc.apiKey || envApiKey).trim(),
+    authHeader: doc.authHeader === 'authorization-bearer' ? 'authorization-bearer' : 'x-api-key',
+    timeoutMs: Number.isFinite(doc.timeoutMs) ? doc.timeoutMs : 5000,
+    source: 'database',
+  };
+}
+
+/**
+ * Builds auth headers for outbound requests to an external integration.
+ */
+export function buildIntegrationAuthHeaders(
+  config: ResolvedIntegrationConfig
+): Record<string, string> {
+  if (!config.apiKey) return {};
+  if (config.authHeader === 'authorization-bearer') {
+    return { Authorization: `Bearer ${config.apiKey}` };
+  }
+  return { 'x-api-key': config.apiKey };
+}
+
+export default PlatformIntegrationConfig;

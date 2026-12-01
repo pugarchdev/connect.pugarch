@@ -722,6 +722,8 @@ function DashboardPageClientContent() {
   }, [authUser, fetchNotifications, fetchUnreadCount, scopedCompanyId]);
   const dashboardTenantConfig = getDashboardTenantConfig(scopedCompanyId, company?.name, company);
   const isJharsugudaCompany = dashboardTenantConfig.isCollectorateJharsuguda;
+  const isPugarchCompany =
+    /pugarch/i.test(company?.name || "") || /pugarch/i.test(company?.companyId || "");
   const canSendOverdueReminder = dashboardTenantConfig.allowOverdueReminder && isCompanyAdminRole;
   const dashboardBrandTitle = dashboardTenantConfig.brandTitle;
   const dashboardBrandSubtitle = dashboardTenantConfig.brandSubtitle;
@@ -3384,6 +3386,7 @@ function DashboardPageClientContent() {
         "notifications",
         "email",
         "voice",
+        ...(isPugarchCompany ? ["integrations"] : []),
         "settings",
         "profile",
       ]);
@@ -3398,6 +3401,7 @@ function DashboardPageClientContent() {
         "departments",
         "users",
         "voice",
+        ...(isPugarchCompany ? ["integrations"] : []),
         "settings",
         "profile",
       ]);
@@ -3555,6 +3559,7 @@ function DashboardPageClientContent() {
               isCompanyAdminRole={isCompanyAdminRole}
               isViewingCompany={Boolean(isViewingCompany)}
               isJharsugudaCompany={isJharsugudaCompany}
+              isPugarchCompany={isPugarchCompany}
               canViewAnalytics={hasPermission(user, Permission.VIEW_ANALYTICS) && hasModule(Module.GRIEVANCE)}
               canReadGrievance={hasPermission(user, Permission.READ_GRIEVANCE) && hasModule(Module.GRIEVANCE)}
               canShowAppointmentsInView={canShowAppointmentsInView}

@@ -8,6 +8,7 @@ import {
   FileText,
   Layers,
   LayoutGrid,
+  Link2,
   LocateFixed,
   Mail,
   MessageSquare,
@@ -37,6 +38,7 @@ type DashboardNavigationProps = {
   isCompanyAdminRole: boolean;
   isViewingCompany: boolean;
   isJharsugudaCompany: boolean;
+  isPugarchCompany?: boolean;
   canViewAnalytics: boolean;
   canReadGrievance: boolean;
   canShowAppointmentsInView: boolean;
@@ -75,6 +77,7 @@ export function DashboardNavigation({
   isCompanyAdminRole,
   isViewingCompany,
   isJharsugudaCompany,
+  isPugarchCompany = false,
   canViewAnalytics,
   canReadGrievance,
   canShowAppointmentsInView,
@@ -152,6 +155,9 @@ export function DashboardNavigation({
             { value: "roles", label: "Roles", icon: Shield },
           ] : []),
           { value: "voice", label: "Voice AI", icon: PhoneCall },
+          ...(isSuperAdminUser && isPugarchCompany
+            ? [{ value: "integrations", label: "Saafai & FSM", icon: Link2 }]
+            : []),
           { value: "settings", label: "Settings", icon: Settings },
         ]
       : [];
