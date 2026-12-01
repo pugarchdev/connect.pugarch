@@ -3401,7 +3401,6 @@ function DashboardPageClientContent() {
         "departments",
         "users",
         "voice",
-        ...(isPugarchCompany ? ["integrations"] : []),
         "settings",
         "profile",
       ]);
@@ -3444,6 +3443,7 @@ function DashboardPageClientContent() {
     isSubDepartmentAdminRole,
     hasMultiDepartmentMapping,
     isOperatorRole,
+    isPugarchCompany,
   ]);
 
   useEffect(() => {

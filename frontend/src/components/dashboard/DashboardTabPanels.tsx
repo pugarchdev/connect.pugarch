@@ -110,15 +110,10 @@ const LazyEmailConfigTab = dynamic(
   },
 );
 
+import SaafaiFsmIntegrationTab from "@/components/superadmin/SaafaiFsmIntegrationTab";
+
 const LazyVoiceConfigTab = dynamic(
   () => import("@/components/superadmin/drilldown/tabs/VoiceConfigTab"),
-  {
-    loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
-  },
-);
-
-const LazySaafaiFsmIntegrationTab = dynamic(
-  () => import("@/components/superadmin/SaafaiFsmIntegrationTab"),
   {
     loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
   },
@@ -5449,7 +5444,7 @@ export function DashboardTabPanels(props: DashboardTabPanelsProps) {
                         (/pugarch/i.test(company?.name || "") ||
                           /pugarch/i.test(company?.companyId || "")) && (
                           <TabsContent value="integrations" className="space-y-4">
-                            <LazySaafaiFsmIntegrationTab companyId={companyIdParam} />
+                            <SaafaiFsmIntegrationTab companyId={companyIdParam} />
                           </TabsContent>
                         )}
                       <TabsContent value="settings" className="space-y-4">

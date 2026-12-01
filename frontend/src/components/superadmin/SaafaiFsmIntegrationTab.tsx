@@ -163,16 +163,6 @@ function SingleIntegrationCard({
     }
   };
 
-  if (loading) {
-    return (
-      <Card className="border border-slate-200 shadow-sm bg-white h-full">
-        <CardContent className="py-16 flex justify-center">
-          <LoadingSpinner />
-        </CardContent>
-      </Card>
-    );
-  }
-
   return (
     <form onSubmit={handleSave} autoComplete="off" className="h-full">
       <Card className="border border-slate-200 shadow-sm bg-white h-full flex flex-col">
@@ -199,7 +189,7 @@ function SingleIntegrationCard({
                 }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                {source === "database" ? "Saved in DB" : "Not Saved Yet"}
+                {loading ? "Loading..." : source === "database" ? "Saved in DB" : "Not Saved Yet"}
               </span>
 
               <div className="flex items-center gap-2 pl-2.5 border-l border-slate-200">

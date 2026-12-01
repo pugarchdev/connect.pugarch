@@ -136,12 +136,28 @@ router.post('/:key/test', async (req: Request, res: Response) => {
     }
 
     const start = Date.now();
-    const targetUrl = `${effective.baseUrl}/health`;
-    const response = await axios.get(targetUrl, {
+    const originRoot = `${new URL(effective.baseUrl).origin}/`;
+    const candidates = Array.from(
+      new Set([`${effective.baseUrl}/`, effective.baseUrl, originRoot, `${effective.baseUrl}/health`])
+    );
+
+    let targetUrl = candidates[0];
+    let response = await axios.get(targetUrl, {
       headers: buildIntegrationAuthHeaders(effective),
       timeout: effective.timeoutMs,
       validateStatus: () => true,
     });
+
+    for (const candidate of candidates.slice(1)) {
+      if (response.status >= 200 && response.status < 400) break;
+      if (response.status !== 404) break;
+      targetUrl = candidate;
+      response = await axios.get(targetUrl, {
+        headers: buildIntegrationAuthHeaders(effective),
+        timeout: effective.timeoutMs,
+        validateStatus: () => true,
+      });
+    }
     const latencyMs = Date.now() - start;
 
     return res.json({
