@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertCircle, AlertTriangle, Info, Loader2, X } from 'lucide-react';
 
 interface ConfirmDialogProps {
@@ -132,9 +133,9 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     loadingText ||
     (confirmText.toLowerCase().includes('delete') ? 'Deleting...' : 'Processing...');
 
-  return (
+  const dialogContent = (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 !m-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
@@ -219,6 +220,9 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return dialogContent;
+  return createPortal(dialogContent, document.body);
 };
 
 export default ConfirmDialog;

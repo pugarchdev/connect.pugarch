@@ -983,31 +983,30 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
                         : "border-slate-100 bg-white shadow-sm"
                     } ${isDeletingRow ? "opacity-60" : ""}`}
                   >
-                    {/* Batch Selection Overlay */}
-                    <div className="absolute top-4 left-4 z-10">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${flow.flowName || flow.name || "flow"}`}
-                        disabled={isDeletingBulk || isDeletingRow}
-                        checked={selectedFlows.has(flow._id)}
-                        onChange={() => {
-                          if (isDeletingBulk || isDeletingRow) return;
-                          const next = new Set(selectedFlows);
-                          if (next.has(flow._id)) next.delete(flow._id);
-                          else next.add(flow._id);
-                          setSelectedFlows(next);
-                        }}
-                        className="w-4.5 h-4.5 text-indigo-600 border-slate-300 rounded-lg focus:ring-indigo-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 shadow-sm transition-transform hover:scale-110"
-                      />
-                    </div>
-
-                    <CardHeader className="py-4 px-4 sm:px-6 pl-12 border-b border-slate-50">
+                    <CardHeader className="py-4 px-4 sm:px-6 border-b border-slate-50">
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1.5 sm:gap-2 mb-1 flex-wrap">
-                            <h3 className="text-[13px] sm:text-xs font-bold text-slate-800 uppercase tracking-tight truncate max-w-[140px] sm:max-w-none">
-                              {flow.flowName || flow.name}
-                            </h3>
+                        <div className="flex items-start gap-3 flex-1 min-w-0">
+                          <div className="pt-0.5 shrink-0">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${flow.flowName || flow.name || "flow"}`}
+                              disabled={isDeletingBulk || isDeletingRow}
+                              checked={selectedFlows.has(flow._id)}
+                              onChange={() => {
+                                if (isDeletingBulk || isDeletingRow) return;
+                                const next = new Set(selectedFlows);
+                                if (next.has(flow._id)) next.delete(flow._id);
+                                else next.add(flow._id);
+                                setSelectedFlows(next);
+                              }}
+                              className="h-4 w-4 accent-indigo-600 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 sm:gap-2 mb-1 flex-wrap">
+                              <h3 className="text-[13px] sm:text-xs font-bold text-slate-800 uppercase tracking-tight truncate max-w-[180px] sm:max-w-none">
+                                {flow.flowName || flow.name}
+                              </h3>
                             {flow.isActive && (
                               <span className="px-1.5 py-0.5 bg-emerald-50 text-emerald-600 rounded text-[10px] font-black uppercase tracking-widest border border-emerald-100">
                                 Deployed
@@ -1031,10 +1030,11 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
                             </span>
                             <span className="text-[10px] sm:text-[15px] font-black text-slate-400 uppercase tracking-widest">
                               Steps:{" "}
-                              <span className="text-slate-800 font-black">
-                                {flow.steps?.length || 0}
+                                <span className="text-slate-800 font-black">
+                                  {flow.steps?.length || 0}
+                                </span>
                               </span>
-                            </span>
+                            </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-1 sm:gap-2 self-end sm:self-auto sm:ml-4 bg-slate-50/50 sm:bg-transparent p-1 sm:p-0 rounded-lg">

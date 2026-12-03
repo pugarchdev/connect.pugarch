@@ -1,7 +1,9 @@
   import express, { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import ChatbotFlow from '../models/ChatbotFlow';
+import Company from '../models/Company';
 import CompanyWhatsAppConfig from '../models/CompanyWhatsAppConfig';
+import { ensurePugarchExternalReportFlow } from '../services/whatsappExternalReportFlow';
 import { authenticate } from '../middleware/auth';
 import { requireSuperAdmin } from '../middleware/rbac';
 import { logger } from '../config/logger';
@@ -81,6 +83,13 @@ router.get('/', authenticate, async (req: Request, res: Response) => {
 
     if (flowType) query.flowType = flowType;
     if (isActive !== undefined) query.isActive = isActive === 'true';
+
+    if (query.companyId && mongoose.Types.ObjectId.isValid(String(query.companyId))) {
+      const targetCompany = await Company.findById(query.companyId).select('name companyId').lean();
+      if (targetCompany) {
+        await ensurePugarchExternalReportFlow(targetCompany, user?._id || user?.id);
+      }
+    }
 
     const flows = await ChatbotFlow.find(query)
       .select('-nodes -edges') // Exclude large architecture fields for list view

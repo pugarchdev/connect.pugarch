@@ -4,11 +4,14 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
+  FileText,
   KeyRound,
   Link2,
   Save,
+  Search,
   Server,
   Wrench,
 } from "lucide-react";
@@ -35,6 +38,7 @@ interface IntegrationConfigResponse {
   authHeader: "x-api-key" | "authorization-bearer";
   timeoutMs: number;
   hasApiKey: boolean;
+  apiKey?: string;
   apiKeyMasked: string;
   source: "database" | "env";
 }
@@ -81,7 +85,7 @@ function SingleIntegrationCard({
     setHasApiKey(Boolean(data.hasApiKey));
     setApiKeyMasked(data.apiKeyMasked || "");
     setSource(data.source || "env");
-    setApiKey("");
+    setApiKey(data.apiKey || "");
   };
 
   const fetchConfig = useCallback(async () => {
@@ -342,6 +346,267 @@ interface SaafaiFsmIntegrationTabProps {
   companyId?: string | null;
 }
 
+interface ReportDefinition {
+  reportKey: string;
+  title: string;
+  description?: string;
+  formats: string[];
+  defaultFormat?: string;
+  requiresDateRange?: boolean;
+}
+
+interface UserContextData {
+  portalKey: "saafai" | "fsm";
+  portalLabel: string;
+  found: boolean;
+  user?: { id: string; name: string; phone: string };
+  companies: Array<{
+    companyId: string;
+    companyName: string;
+    role: string;
+    reports: ReportDefinition[];
+  }>;
+}
+
+function ReportTesterCard() {
+  const [portalKey, setPortalKey] = useState<"saafai" | "fsm">("saafai");
+  const [phone, setPhone] = useState("");
+  const [lookingUp, setLookingUp] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [contextData, setContextData] = useState<UserContextData | null>(null);
+  const [selectedReportKey, setSelectedReportKey] = useState("");
+  const [format, setFormat] = useState("pdf");
+  const [fromDate, setFromDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [lastDownload, setLastDownload] = useState<{
+    fileName: string;
+    downloadUrl: string;
+  } | null>(null);
+
+  const activeCompany = contextData?.companies?.[0];
+  const reports = activeCompany?.reports || [];
+  const selectedReport = reports.find((r) => r.reportKey === selectedReportKey) || reports[0];
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!phone.trim()) {
+      toast.error("Enter a mobile number to check");
+      return;
+    }
+    setLookingUp(true);
+    setContextData(null);
+    setLastDownload(null);
+    try {
+      const res = await apiClient.post<{ success: boolean; data: UserContextData }>(
+        `/integrations/${portalKey}/user-context`,
+        { phone: phone.trim() }
+      );
+      if (res.success && res.data) {
+        setContextData(res.data);
+        const firstReport = res.data.companies?.[0]?.reports?.[0];
+        if (firstReport) {
+          setSelectedReportKey(firstReport.reportKey);
+          setFormat(firstReport.defaultFormat || "pdf");
+        } else {
+          setSelectedReportKey("");
+        }
+        if (!res.data.found) {
+          toast.error("User not found or does not have report permissions");
+        } else {
+          toast.success(`Found ${res.data.user?.name || "user"} (${res.data.companies?.[0]?.role})`);
+        }
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to look up user context");
+    } finally {
+      setLookingUp(false);
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!activeCompany || !selectedReport) return;
+    setGenerating(true);
+    try {
+      const res = await apiClient.post<{
+        success: boolean;
+        data: { fileName: string; mimeType: string; downloadUrl: string };
+      }>(`/integrations/${portalKey}/reports/generate`, {
+        phone: phone.trim(),
+        companyId: activeCompany.companyId,
+        reportKey: selectedReport.reportKey,
+        format,
+        ...(selectedReport.requiresDateRange ? { fromDate, toDate } : {}),
+      });
+
+      if (res.success && res.data?.downloadUrl) {
+        setLastDownload({
+          fileName: res.data.fileName,
+          downloadUrl: res.data.downloadUrl,
+        });
+        toast.success(`Generated ${res.data.fileName}`);
+        window.open(res.data.downloadUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to generate report");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  return (
+    <Card className="border border-slate-200 shadow-sm bg-white">
+      <CardHeader className="border-b border-slate-100 bg-slate-50/60 p-4 sm:p-5">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 border border-blue-200">
+            <FileText className="w-5 h-5" />
+          </div>
+          <div>
+            <CardTitle className="text-sm sm:text-base font-bold text-slate-900">
+              Test Report Lookup &amp; Download
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500 mt-0.5">
+              Test user recognition by phone number, inspect permitted reports, and download PDF/XLSX/CSV files.
+            </CardDescription>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-4 sm:p-6 space-y-5">
+        <form onSubmit={handleLookup} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-3 space-y-1.5">
+            <Label className="text-xs font-semibold text-slate-700">Portal</Label>
+            <select
+              value={portalKey}
+              onChange={(e) => setPortalKey(e.target.value === "fsm" ? "fsm" : "saafai")}
+              className="w-full h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
+            >
+              <option value="saafai">Saafai Portal</option>
+              <option value="fsm">FSM Portal</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-6 space-y-1.5">
+            <Label className="text-xs font-semibold text-slate-700">User Mobile Number</Label>
+            <Input
+              type="text"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="e.g. 9503670561 or 919503670561"
+              className="font-mono text-xs bg-white"
+            />
+          </div>
+
+          <div className="sm:col-span-3">
+            <Button type="submit" disabled={lookingUp} className="w-full text-xs gap-1.5">
+              <Search className="w-3.5 h-3.5" />
+              {lookingUp ? "Checking..." : "Check User"}
+            </Button>
+          </div>
+        </form>
+
+        {contextData?.found && activeCompany && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="font-bold text-slate-900">{contextData.user?.name}</span>
+                <span className="text-slate-500"> · {activeCompany.companyName}</span>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Role: {activeCompany.role} · {reports.length} Reports
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-5 space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Report</Label>
+                <select
+                  value={selectedReport?.reportKey || ""}
+                  onChange={(e) => setSelectedReportKey(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
+                >
+                  {reports.map((r) => (
+                    <option key={r.reportKey} value={r.reportKey}>
+                      {r.title} {r.requiresDateRange ? "(Date Range)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2 space-y-1.5">
+                <Label className="text-xs font-semibold text-slate-700">Format</Label>
+                <select
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value)}
+                  className="w-full h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-800 uppercase"
+                >
+                  {(selectedReport?.formats || ["pdf", "xlsx", "csv"]).map((f) => (
+                    <option key={f} value={f}>
+                      {f.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedReport?.requiresDateRange && (
+                <>
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">From</Label>
+                    <Input
+                      type="date"
+                      value={fromDate}
+                      onChange={(e) => setFromDate(e.target.value)}
+                      className="text-xs bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700">To</Label>
+                    <Input
+                      type="date"
+                      value={toDate}
+                      onChange={(e) => setToDate(e.target.value)}
+                      className="text-xs bg-white"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className={selectedReport?.requiresDateRange ? "sm:col-span-12 flex justify-end" : "sm:col-span-5"}>
+                <Button
+                  type="button"
+                  onClick={handleGenerate}
+                  disabled={generating || !selectedReport}
+                  className="w-full sm:w-auto text-xs gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {generating ? "Generating..." : "Generate & Download"}
+                </Button>
+              </div>
+            </div>
+
+            {lastDownload && (
+              <div className="text-xs flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                <span className="text-slate-600 truncate">Ready: {lastDownload.fileName}</span>
+                <a
+                  href={lastDownload.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-blue-600 hover:underline shrink-0"
+                >
+                  Open Download Link
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function SaafaiFsmIntegrationTab({ companyId }: SaafaiFsmIntegrationTabProps) {
   void companyId;
   return (
@@ -389,6 +654,8 @@ export default function SaafaiFsmIntegrationTab({ companyId }: SaafaiFsmIntegrat
           }
         />
       </div>
+
+      <ReportTesterCard />
     </div>
   );
 }

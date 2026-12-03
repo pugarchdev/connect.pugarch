@@ -6,6 +6,11 @@ import PlatformIntegrationConfig, {
   buildIntegrationAuthHeaders,
   getEffectiveIntegrationConfig,
 } from '../models/PlatformIntegrationConfig';
+import {
+  ExternalPortalKey,
+  generateExternalReport,
+  lookupExternalUserContext,
+} from '../services/externalReportService';
 
 const router = express.Router();
 
@@ -16,6 +21,21 @@ function maskSecret(val: string): string {
   if (!val) return '';
   if (val.length <= 8) return '••••••••';
   return `${val.slice(0, 4)}••••${val.slice(-4)}`;
+}
+
+function serializeIntegrationConfig(effective: Awaited<ReturnType<typeof getEffectiveIntegrationConfig>>) {
+  return {
+    key: effective.key,
+    name: effective.name,
+    enabled: effective.enabled,
+    baseUrl: effective.baseUrl,
+    authHeader: effective.authHeader,
+    timeoutMs: effective.timeoutMs,
+    hasApiKey: Boolean(effective.apiKey),
+    apiKey: effective.apiKey,
+    apiKeyMasked: maskSecret(effective.apiKey),
+    source: effective.source,
+  };
 }
 
 /**
@@ -32,17 +52,7 @@ router.get('/:key', async (req: Request, res: Response) => {
     const effective = await getEffectiveIntegrationConfig(key);
     return res.json({
       success: true,
-      data: {
-        key: effective.key,
-        name: effective.name,
-        enabled: effective.enabled,
-        baseUrl: effective.baseUrl,
-        authHeader: effective.authHeader,
-        timeoutMs: effective.timeoutMs,
-        hasApiKey: Boolean(effective.apiKey),
-        apiKeyMasked: maskSecret(effective.apiKey),
-        source: effective.source,
-      },
+      data: serializeIntegrationConfig(effective),
     });
   } catch (error: any) {
     return res.status(500).json({
@@ -98,17 +108,7 @@ router.put('/:key', async (req: Request, res: Response) => {
     return res.json({
       success: true,
       message: `${effective.name} integration settings saved`,
-      data: {
-        key: effective.key,
-        name: effective.name,
-        enabled: effective.enabled,
-        baseUrl: effective.baseUrl,
-        authHeader: effective.authHeader,
-        timeoutMs: effective.timeoutMs,
-        hasApiKey: Boolean(effective.apiKey),
-        apiKeyMasked: maskSecret(effective.apiKey),
-        source: effective.source,
-      },
+      data: serializeIntegrationConfig(effective),
     });
   } catch (error: any) {
     return res.status(500).json({
@@ -177,6 +177,68 @@ router.post('/:key/test', async (req: Request, res: Response) => {
       success: false,
       message: `Connection failed: ${error.message}`,
     });
+  }
+});
+
+/**
+ * @route   POST /api/integrations/:key/user-context
+ * @desc    Proxy user-context lookup to Saafai or FSM (SuperAdmin only)
+ */
+router.post('/:key/user-context', async (req: Request, res: Response) => {
+  try {
+    const key = String(req.params.key || '').trim().toLowerCase();
+    if (key !== 'saafai' && key !== 'fsm') {
+      return res.status(400).json({ success: false, message: 'Unsupported integration key' });
+    }
+
+    const phone = String(req.body?.phone || '').trim();
+    if (!phone) {
+      return res.status(400).json({ success: false, message: 'Phone number is required' });
+    }
+
+    const result = await lookupExternalUserContext(key as ExternalPortalKey, phone);
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    const status = error?.response?.status || 502;
+    const message = error?.response?.data?.message || error.message || 'User context lookup failed';
+    return res.status(status).json({ success: false, message });
+  }
+});
+
+/**
+ * @route   POST /api/integrations/:key/reports/generate
+ * @desc    Proxy report generation to Saafai or FSM and return signed downloadUrl
+ */
+router.post('/:key/reports/generate', async (req: Request, res: Response) => {
+  try {
+    const key = String(req.params.key || '').trim().toLowerCase();
+    if (key !== 'saafai' && key !== 'fsm') {
+      return res.status(400).json({ success: false, message: 'Unsupported integration key' });
+    }
+
+    const { phone, companyId, reportKey, format, fromDate, toDate, filters } = req.body ?? {};
+    if (!phone || !companyId || !reportKey) {
+      return res.status(400).json({
+        success: false,
+        message: 'phone, companyId, and reportKey are required',
+      });
+    }
+
+    const result = await generateExternalReport(key as ExternalPortalKey, {
+      phone: String(phone).trim(),
+      companyId: String(companyId).trim(),
+      reportKey: String(reportKey).trim(),
+      format: format ? String(format).trim() : 'pdf',
+      fromDate: fromDate ? String(fromDate).trim() : undefined,
+      toDate: toDate ? String(toDate).trim() : undefined,
+      filters: filters && typeof filters === 'object' ? filters : {},
+    });
+
+    return res.json({ success: true, data: result });
+  } catch (error: any) {
+    const status = error?.response?.status || 502;
+    const message = error?.response?.data?.message || error.message || 'Report generation failed';
+    return res.status(status).json({ success: false, message });
   }
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { FlowNode, FlowEdge } from "@/types/flowTypes";
 import { Button } from "@/components/ui/button";
 import { departmentAPI, Department } from "@/lib/api/department";
@@ -453,8 +454,33 @@ export default function FlowSimulator({
     }
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[100] p-0 sm:p-4">
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const modalContent = (
+    <div
+      className="fixed inset-0 !m-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center z-[9999] p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Flow Simulator"
+      onClick={onClose}
+    >
+      {/* Prominent Exit Button */}
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Exit Simulator"
+        className="fixed top-4 right-4 z-[10000] inline-flex items-center gap-1.5 rounded-full bg-white/95 hover:bg-white text-slate-900 px-3.5 py-2 text-xs font-bold shadow-lg transition cursor-pointer"
+      >
+        <X className="w-4 h-4" />
+        <span>Exit</span>
+      </button>
+
       <style jsx>{`
         .clip-path-right-tail {
           clip-path: polygon(0 0, 0 100%, 100% 0);
@@ -464,7 +490,10 @@ export default function FlowSimulator({
         }
       `}</style>
 
-      <div className="bg-[#E5DDD5] w-full sm:w-[420px] h-full sm:h-[87vh] sm:max-h-[840px] flex flex-col shadow-[0_25px_60px_-15px_rgba(0,0,0,0.6)] relative overflow-hidden sm:rounded-[40px] border-[10px] border-[#1a1a1a] transition-all duration-500 scale-100 origin-center">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-[#E5DDD5] w-full sm:w-[420px] h-full sm:h-[87vh] sm:max-h-[840px] flex flex-col shadow-[0_25px_60px_-15px_rgba(0,0,0,0.6)] relative overflow-hidden sm:rounded-[40px] border-[10px] border-[#1a1a1a] transition-all duration-500 scale-100 origin-center"
+      >
         {/* Phone Notch */}
         <div className="hidden sm:block absolute top-0 left-1/2 -translate-x-1/2 w-40 h-6 bg-[#1a1a1a] rounded-b-2xl z-50"></div>
 
@@ -706,4 +735,7 @@ export default function FlowSimulator({
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return modalContent;
+  return createPortal(modalContent, document.body);
 }

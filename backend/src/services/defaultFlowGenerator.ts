@@ -4,7 +4,7 @@ import Company from '../models/Company';
 import CompanyWhatsAppConfig from '../models/CompanyWhatsAppConfig';
 import { Module } from '../config/constants';
 
-function buildVisualNodesAndEdges(steps: IFlowStep[]) {
+export function buildVisualNodesAndEdges(steps: IFlowStep[]) {
   const stepTypeToNodeType = (stepType: IFlowStep['stepType']): string => {
     switch (stepType) {
       case 'start': return 'start';
@@ -79,6 +79,20 @@ function buildVisualNodesAndEdges(steps: IFlowStep[]) {
         source: step.stepId,
         target: step.inputConfig.nextStepId,
       });
+    }
+    if (step.listConfig?.sections?.length) {
+      for (const sec of step.listConfig.sections) {
+        for (const row of sec.rows || []) {
+          if (row.nextStepId) {
+            edges.push({
+              id: `e_${step.stepId}_${row.id}_${row.nextStepId}`,
+              source: step.stepId,
+              sourceHandle: row.id,
+              target: row.nextStepId,
+            });
+          }
+        }
+      }
     }
   }
 

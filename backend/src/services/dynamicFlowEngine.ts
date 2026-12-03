@@ -27,6 +27,10 @@ import { checkDailyLimit } from "./grievanceRateLimitService";
 import { findDepartmentByCategory } from "./departmentMapper";
 import { FlowCacheService } from "./flowCacheService";
 import {
+  handleExternalReportGreetingExtension,
+  handleExternalReportInteraction,
+} from "./whatsappExternalReportFlow";
+import {
   GrievanceStatus,
   AppointmentStatus,
   UserRole,
@@ -3576,6 +3580,11 @@ export async function processWhatsAppMessage(
     return;
   }
 
+  // ── 3b. Handle PugArch Saafai/FSM external report interactions ───────────
+  if (await handleExternalReportInteraction(company, from, buttonId, rawInput, session)) {
+    return;
+  }
+
   // ── 4. Session recovery: if Redis lost the session, recover from Mongo ────
   if (
     session.step === "start" &&
@@ -3707,9 +3716,14 @@ async function handleGreeting(
       );
       return;
     }
-    return executeFlowFromStart(from, companyId, fallback, company, "hi");
+    await executeFlowFromStart(from, companyId, fallback, company, "hi");
+    const latestSession = await getSession(from, companyId);
+    await handleExternalReportGreetingExtension(company, from, latestSession);
+    return;
   }
-  return executeFlowFromStart(from, companyId, flow, company, trigger);
+  await executeFlowFromStart(from, companyId, flow, company, trigger);
+  const latestSession = await getSession(from, companyId);
+  await handleExternalReportGreetingExtension(company, from, latestSession);
 }
 
 /**
