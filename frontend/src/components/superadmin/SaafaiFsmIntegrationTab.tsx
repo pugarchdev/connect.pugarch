@@ -76,17 +76,51 @@ function SingleIntegrationCard({
   const [apiKeyMasked, setApiKeyMasked] = useState("");
   const [source, setSource] = useState<"database" | "env">("env");
   const [showApiKey, setShowApiKey] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<{
+    enabled: boolean;
+    baseUrl: string;
+    apiKey: string;
+    authHeader: "x-api-key" | "authorization-bearer";
+    timeoutMs: number;
+  } | null>(null);
 
   const applyResponse = (data: IntegrationConfigResponse) => {
-    setEnabled(Boolean(data.enabled));
-    setBaseUrl(data.baseUrl || "");
-    setAuthHeader(data.authHeader || "x-api-key");
-    setTimeoutMs(Number(data.timeoutMs || 5000));
+    const nextEnabled = Boolean(data.enabled);
+    const nextBaseUrl = data.baseUrl || "";
+    const nextAuthHeader = data.authHeader || "x-api-key";
+    const nextTimeoutMs = Number(data.timeoutMs || 5000);
+    const nextApiKey = data.apiKey || "";
+    const nextSource = data.source || "env";
+
+    setEnabled(nextEnabled);
+    setBaseUrl(nextBaseUrl);
+    setAuthHeader(nextAuthHeader);
+    setTimeoutMs(nextTimeoutMs);
     setHasApiKey(Boolean(data.hasApiKey));
     setApiKeyMasked(data.apiKeyMasked || "");
-    setSource(data.source || "env");
-    setApiKey(data.apiKey || "");
+    setSource(nextSource);
+    setApiKey(nextApiKey);
+    setSavedSnapshot(
+      nextSource === "database"
+        ? {
+            enabled: nextEnabled,
+            baseUrl: nextBaseUrl,
+            apiKey: nextApiKey,
+            authHeader: nextAuthHeader,
+            timeoutMs: nextTimeoutMs,
+          }
+        : null
+    );
   };
+
+  const isSavedInDb = source === "database" && savedSnapshot !== null;
+  const hasChanges =
+    !isSavedInDb ||
+    enabled !== savedSnapshot.enabled ||
+    baseUrl.trim() !== savedSnapshot.baseUrl.trim() ||
+    apiKey.trim() !== savedSnapshot.apiKey.trim() ||
+    authHeader !== savedSnapshot.authHeader ||
+    (Number(timeoutMs) || 5000) !== savedSnapshot.timeoutMs;
 
   const fetchConfig = useCallback(async () => {
     setLoading(true);
@@ -331,9 +365,26 @@ function SingleIntegrationCard({
               {testing ? "Testing..." : "Test Connection"}
             </Button>
 
-            <Button type="submit" disabled={saving} className="text-xs gap-1.5 w-full sm:w-auto">
-              <Save className="w-3.5 h-3.5" />
-              {saving ? "Saving..." : `Save ${integrationKey === "saafai" ? "Saafai" : "FSM"} Settings`}
+            <Button
+              type="submit"
+              disabled={saving || (isSavedInDb && !hasChanges)}
+              className="text-xs gap-1.5 w-full sm:w-auto"
+            >
+              {isSavedInDb && !hasChanges ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Saved
+                </>
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5" />
+                  {saving
+                    ? isSavedInDb
+                      ? "Updating..."
+                      : "Saving..."
+                    : `${isSavedInDb ? "Update" : "Save"} ${integrationKey === "saafai" ? "Saafai" : "FSM"} Settings`}
+                </>
+              )}
             </Button>
           </div>
         </CardContent>
