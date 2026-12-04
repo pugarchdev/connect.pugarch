@@ -51,7 +51,8 @@ function buildDefaultPugarchReportSteps(): Partial<IFlowStep>[] {
       stepId: 'select_report',
       stepType: 'list',
       stepName: 'Select Report',
-      messageText: '*{{portalLabel}}* ({{companyName}})\nSelect a report to download:',
+      messageText:
+        '📊 *{{portalLabel}}*\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nPlease select a report to download:',
       listConfig: {
         listSource: 'manual',
         buttonText: 'Choose Report',
@@ -498,12 +499,20 @@ export async function handleExternalReportInteraction(
 
     const flow = await ensurePugarchExternalReportFlow(company);
     const listStep = getStep(flow, 'select_report');
+    const rawListMsg = listStep?.messageText?.trim();
+    const isDefaultListMsg =
+      !rawListMsg ||
+      rawListMsg === '*{{portalLabel}}* ({{companyName}})\nSelect a report to download:' ||
+      rawListMsg === '*{{portalLabel}}* ({{companyName}} · {{role}})\nSelect a report to download:';
+
     const listMsg = fillPlaceholders(
-      listStep?.messageText?.trim() ||
-        '*{{portalLabel}}* ({{companyName}} · {{role}})\nSelect a report to download:',
+      isDefaultListMsg
+        ? '📊 *{{portalLabel}}*\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nPlease select a report to download:'
+        : rawListMsg,
       {
         portalLabel: portal.portalLabel,
-        companyName: `${comp.companyName} · ${comp.role}`,
+        companyName: comp.companyName,
+        role: comp.role,
       }
     );
     const buttonText = (listStep?.listConfig?.buttonText?.trim() || 'Choose Report').slice(0, 20);
@@ -626,10 +635,16 @@ export async function handleExternalReportInteraction(
       });
     }
 
+    const pageSuffix = pageIndex > 0 ? ` (Page ${pageIndex + 1})` : '';
+    const filterMsg =
+      `📄 *Report:* ${report.title}\n` +
+      `🔍 *Filter by:* ${label}${pageSuffix}\n\n` +
+      `Please select an option below:`;
+
     await sendWhatsAppList(
       company,
       from,
-      `Filter *${report.title}* by *${label}*:`,
+      filterMsg,
       `Choose ${label}`.slice(0, 20),
       [{ title: `${label} Options`.slice(0, 24), rows }],
       { includeComplianceFooter: false }
