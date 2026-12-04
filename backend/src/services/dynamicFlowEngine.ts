@@ -27,6 +27,7 @@ import { checkDailyLimit } from "./grievanceRateLimitService";
 import { findDepartmentByCategory } from "./departmentMapper";
 import { FlowCacheService } from "./flowCacheService";
 import {
+  PUGARCH_EXTERNAL_REPORT_FLOW_ID,
   handleExternalReportGreetingExtension,
   handleExternalReportInteraction,
 } from "./whatsappExternalReportFlow";
@@ -3705,23 +3706,35 @@ async function handleGreeting(
     return;
   }
 
-  if (!flow || !flow.isActive) {
-    // Try the generic "hi" trigger as fallback
-    const fallback = await loadFlowForTrigger(companyId, "hi");
-    if (!fallback || !fallback.isActive) {
+  const activeFlow =
+    flow && flow.isActive ? flow : await loadFlowForTrigger(companyId, "hi");
+
+  if (!activeFlow || !activeFlow.isActive) {
+    await sendWhatsAppMessage(
+      company,
+      from,
+      ui("no_flow", session.language || "en", activeFlow),
+    );
+    return;
+  }
+
+  if (activeFlow.flowId === PUGARCH_EXTERNAL_REPORT_FLOW_ID) {
+    session.step = "start";
+    session.data = { flowId: activeFlow.flowId };
+    await updateSession(session);
+    const started = await handleExternalReportGreetingExtension(company, from, session);
+    if (!started) {
       await sendWhatsAppMessage(
         company,
         from,
-        ui("no_flow", session.language || "en", fallback),
+        "Sorry, your mobile number is not registered for Saafai or FSM reports.",
       );
-      return;
     }
-    await executeFlowFromStart(from, companyId, fallback, company, "hi");
-    const latestSession = await getSession(from, companyId);
-    await handleExternalReportGreetingExtension(company, from, latestSession);
     return;
   }
-  await executeFlowFromStart(from, companyId, flow, company, trigger);
+
+  const effectiveTrigger = flow && flow.isActive ? trigger : "hi";
+  await executeFlowFromStart(from, companyId, activeFlow, company, effectiveTrigger);
   const latestSession = await getSession(from, companyId);
   await handleExternalReportGreetingExtension(company, from, latestSession);
 }

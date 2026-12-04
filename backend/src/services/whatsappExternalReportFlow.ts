@@ -366,9 +366,25 @@ export async function handleExternalReportGreetingExtension(
     return true;
   }
 
-  const bothMsg =
-    portalStep?.messageText?.trim() ||
-    'You have report access on both *Saafai* and *FSM*. Select a portal to download reports:';
+  const portalSummary = foundPortals
+    .map((p) => {
+      const comp = p.companies[0];
+      return comp
+        ? `• *${p.portalLabel}* (${comp.companyName} · ${comp.role})`
+        : `• *${p.portalLabel}*`;
+    })
+    .join('\n');
+
+  const rawPortalMsg = portalStep?.messageText?.trim();
+  const isDefaultBothMsg =
+    !rawPortalMsg ||
+    rawPortalMsg === 'You have report access on both *Saafai* and *FSM*. Select a portal to download reports:';
+  const bothMsg = fillPlaceholders(
+    isDefaultBothMsg
+      ? 'You have report access on:\n{{portalSummary}}\n\nSelect a portal to download reports:'
+      : rawPortalMsg,
+    { portalSummary }
+  );
 
   await sendWhatsAppButtons(
     company,
