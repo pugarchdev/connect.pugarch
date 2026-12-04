@@ -44,7 +44,8 @@ function buildDefaultPugarchReportSteps(): Partial<IFlowStep>[] {
       stepId: 'single_portal_prompt',
       stepType: 'message',
       stepName: 'Single Portal Prompt',
-      messageText: 'You have report access on *{{portalLabel}}* ({{companyName}} · {{role}}).',
+      messageText:
+        '👋 Welcome, *{{userName}}*!\n\nYou have report access on:\n📊 *Portal:* {{portalLabel}}\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nTap the button below to view and download your reports.',
     },
     {
       stepId: 'select_report',
@@ -346,10 +347,26 @@ export async function handleExternalReportGreetingExtension(
     const comp = p.companies[0];
     const defaultBtn = p.portalKey === 'saafai' ? '📊 Saafai Reports' : '🔧 FSM Reports';
     const btnTitle = getButtonTitle(portalStep, `ext_report_portal_${p.portalKey}`, defaultBtn);
+    const userName = p.user?.name?.trim() || '';
+    const greetingLine = userName ? `👋 Welcome, *${userName}*!` : '👋 Welcome!';
+    const defaultSingleTemplate =
+      `${greetingLine}\n\n` +
+      `You have report access on:\n` +
+      `📊 *Portal:* {{portalLabel}}\n` +
+      `🏢 *Organization:* {{companyName}}\n` +
+      `👤 *Role:* {{role}}\n\n` +
+      `Tap the button below to view and download your reports.`;
+
+    const rawSingleMsg = singleStep?.messageText?.trim();
+    const isDefaultSingleMsg =
+      !rawSingleMsg ||
+      rawSingleMsg === 'You have report access on *{{portalLabel}}* ({{companyName}} · {{role}}).' ||
+      rawSingleMsg.startsWith('👋 Welcome, *{{userName}}*!\n\nYou have report access on:');
+
     const msg = fillPlaceholders(
-      singleStep?.messageText?.trim() ||
-        'You have report access on *{{portalLabel}}* ({{companyName}} · {{role}}).',
+      isDefaultSingleMsg ? defaultSingleTemplate : rawSingleMsg,
       {
+        userName: userName || 'User',
         portalLabel: p.portalLabel,
         companyName: comp.companyName,
         role: comp.role,
@@ -366,11 +383,15 @@ export async function handleExternalReportGreetingExtension(
     return true;
   }
 
+  const userName =
+    foundPortals.find((p) => p.user?.name?.trim())?.user?.name?.trim() || '';
+  const greetingLine = userName ? `👋 Welcome, *${userName}*!` : '👋 Welcome!';
+
   const portalSummary = foundPortals
     .map((p) => {
       const comp = p.companies[0];
       return comp
-        ? `• *${p.portalLabel}* (${comp.companyName} · ${comp.role})`
+        ? `• *${p.portalLabel}* — ${comp.companyName} (${comp.role})`
         : `• *${p.portalLabel}*`;
     })
     .join('\n');
@@ -378,12 +399,13 @@ export async function handleExternalReportGreetingExtension(
   const rawPortalMsg = portalStep?.messageText?.trim();
   const isDefaultBothMsg =
     !rawPortalMsg ||
-    rawPortalMsg === 'You have report access on both *Saafai* and *FSM*. Select a portal to download reports:';
+    rawPortalMsg === 'You have report access on both *Saafai* and *FSM*. Select a portal to download reports:' ||
+    rawPortalMsg === 'You have report access on:\n{{portalSummary}}\n\nSelect a portal to download reports:';
   const bothMsg = fillPlaceholders(
     isDefaultBothMsg
-      ? 'You have report access on:\n{{portalSummary}}\n\nSelect a portal to download reports:'
+      ? `${greetingLine}\n\nYou have report access on:\n{{portalSummary}}\n\nSelect a portal below to download your reports:`
       : rawPortalMsg,
-    { portalSummary }
+    { userName: userName || 'User', portalSummary }
   );
 
   await sendWhatsAppButtons(

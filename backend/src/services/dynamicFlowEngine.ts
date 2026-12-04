@@ -3727,7 +3727,7 @@ async function handleGreeting(
       await sendWhatsAppMessage(
         company,
         from,
-        "Sorry, your mobile number is not registered for Saafai or FSM reports.",
+        "Sorry, your mobile number is not registered in any of the systems.",
       );
     }
     return;
