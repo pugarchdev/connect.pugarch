@@ -308,6 +308,17 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
     }
   };
 
+  const hasFlowChanges = useMemo(() => {
+    const savedEnabled = Boolean(config?.reportFlowConfig?.enabled);
+    const savedFlowId = String(config?.reportFlowConfig?.flowId || "").trim();
+    const savedMode = config?.reportFlowConfig?.flowMode === "published" ? "published" : "draft";
+    return (
+      configForm.reportFlowEnabled !== savedEnabled ||
+      configForm.reportFlowId.trim() !== savedFlowId ||
+      configForm.reportFlowMode !== savedMode
+    );
+  }, [config, configForm.reportFlowEnabled, configForm.reportFlowId, configForm.reportFlowMode]);
+
   const handleSaveFlowSettings = async () => {
     if (!config?._id) {
       toast.error("Save the WhatsApp configuration first");
@@ -765,10 +776,13 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                     <Button
                       type="button"
                       size="sm"
-                      disabled={savingFlowConfig}
+                      variant={hasFlowChanges ? "default" : "outline"}
+                      disabled={savingFlowConfig || !hasFlowChanges}
                       onClick={handleSaveFlowSettings}
+                      className="gap-1.5"
                     >
-                      {savingFlowConfig ? "Saving..." : "Save Flow Settings"}
+                      {!hasFlowChanges && !savingFlowConfig && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                      {savingFlowConfig ? "Saving..." : hasFlowChanges ? "Save Flow Settings" : "Saved"}
                     </Button>
                     <Button
                       type="button"

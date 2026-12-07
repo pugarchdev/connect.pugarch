@@ -1131,6 +1131,7 @@ export async function sendWhatsAppFlow(
     flowCta: string;
     flowToken: string;
     mode?: 'draft' | 'published';
+    initialScreen?: { screen: string; data: Record<string, any> };
   },
   options?: { includeComplianceFooter?: boolean; skipComplianceLookup?: boolean }
 ): Promise<any> {
@@ -1140,6 +1141,18 @@ export async function sendWhatsAppFlow(
 
   const composedMessage = applyComplianceFooter(params.bodyText, options?.includeComplianceFooter);
   const normalizedTo = normalizePhoneNumber(to);
+
+  const flowActionParams = params.initialScreen
+    ? {
+        flow_action: 'navigate',
+        flow_action_payload: {
+          screen: params.initialScreen.screen,
+          data: params.initialScreen.data,
+        },
+      }
+    : {
+        flow_action: 'data_exchange',
+      };
 
   const payload = {
     messaging_product: 'whatsapp',
@@ -1158,7 +1171,7 @@ export async function sendWhatsAppFlow(
           flow_token: params.flowToken,
           flow_id: params.flowId,
           flow_cta: safeText(params.flowCta, 20),
-          flow_action: 'data_exchange',
+          ...flowActionParams,
           ...(params.mode === 'draft' ? { mode: 'draft' } : {}),
         },
       },

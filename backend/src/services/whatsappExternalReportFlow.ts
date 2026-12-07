@@ -21,6 +21,7 @@ import {
   sendWhatsAppMessage,
 } from './whatsappService';
 import { UserSession, updateSession } from './sessionService';
+import { buildInitialFlowScreen, primeFlowContextCache } from './whatsappFlowService';
 
 export const PUGARCH_EXTERNAL_REPORT_FLOW_ID = 'pugarch_saafai_fsm_reports';
 
@@ -342,6 +343,11 @@ export async function handleExternalReportGreetingExtension(
   };
   await updateSession(session);
 
+  // Pre-warm L1 + Redis cache so WhatsApp Flow interactions respond in <5ms
+  for (const p of foundPortals) {
+    primeFlowContextCache(p.portalKey, from, p);
+  }
+
   const portalStep = getStep(flow, 'portal_prompt');
   const singleStep = getStep(flow, 'single_portal_prompt');
 
@@ -378,6 +384,7 @@ export async function handleExternalReportGreetingExtension(
 
     const flowCfg = (company as any)?.whatsappConfig?.reportFlowConfig;
     if (flowCfg?.enabled && flowCfg?.flowId) {
+      const initialScreen = await buildInitialFlowScreen(p.portalKey, from, p);
       await sendWhatsAppFlow(
         company,
         from,
@@ -388,6 +395,7 @@ export async function handleExternalReportGreetingExtension(
           flowCta: 'Download Report',
           flowToken: `${p.portalKey}:${from}`,
           mode: flowCfg.flowMode === 'published' ? 'published' : 'draft',
+          initialScreen,
         },
         { includeComplianceFooter: false }
       );
@@ -809,8 +817,16 @@ export async function handleExternalReportInteraction(
 
   if (inferredPortalKey) {
     const portalKey = inferredPortalKey;
+    let portal = portals.find((p) => p.portalKey === portalKey);
     const flowCfg = (company as any)?.whatsappConfig?.reportFlowConfig;
     if (flowCfg?.enabled && flowCfg?.flowId) {
+      if (!portal) {
+        portal = await lookupExternalUserContext(portalKey, from);
+      }
+      if (portal?.found) {
+        primeFlowContextCache(portalKey, from, portal);
+      }
+      const initialScreen = portal?.found ? await buildInitialFlowScreen(portalKey, from, portal) : undefined;
       await sendWhatsAppFlow(
         company,
         from,
@@ -821,13 +837,12 @@ export async function handleExternalReportInteraction(
           flowCta: 'Download Report',
           flowToken: `${portalKey}:${from}`,
           mode: flowCfg.flowMode === 'published' ? 'published' : 'draft',
+          initialScreen,
         },
         { includeComplianceFooter: false }
       );
       return true;
     }
-
-    let portal = portals.find((p) => p.portalKey === portalKey);
     if (!portal) {
       const refreshed = await lookupAllPugarchPortalsForPhone(from);
       portal = refreshed.find((p) => p.portalKey === portalKey);

@@ -1,10 +1,12 @@
 import crypto from 'crypto';
 import CompanyWhatsAppConfig from '../models/CompanyWhatsAppConfig';
+import { getRedisClient, isRedisConnected } from '../config/redis';
 import {
   ExternalFilterOption,
   ExternalPortalCompany,
   ExternalPortalKey,
   ExternalReportDefinition,
+  ExternalUserContextResult,
   lookupExternalFilterOptions,
   lookupExternalUserContext,
 } from './externalReportService';
@@ -52,7 +54,37 @@ function encryptFlowResponse(response: Record<string, any>, aesKey: Buffer, iv: 
   return encrypted.toString('base64');
 }
 
-async function decryptFlowRequestFromConfigs(body: EncryptedFlowBody) {
+let cachedPrivateKeys: { keys: string[]; expiresAt: number } | null = null;
+const KEY_CACHE_TTL_MS = 60 * 1000;
+const FLOW_CTX_REDIS_TTL_S = 300;
+const FLOW_FLT_REDIS_TTL_S = 120;
+const L1_CACHE_TTL_MS = 120 * 1000;
+const L1_CACHE_MAX_SIZE = 500;
+const ctxL1Cache = new Map<string, { data: ExternalUserContextResult; expiresAt: number }>();
+const fltL1Cache = new Map<string, { data: ExternalFilterOption[]; expiresAt: number }>();
+
+function setBoundedL1<T>(cache: Map<string, { data: T; expiresAt: number }>, key: string, data: T) {
+  const now = Date.now();
+  if (cache.size >= L1_CACHE_MAX_SIZE && !cache.has(key)) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, { data, expiresAt: now + L1_CACHE_TTL_MS });
+}
+
+export function primeFlowContextCache(portalKey: ExternalPortalKey, phone: string, ctx: ExternalUserContextResult) {
+  const cacheKey = `wa_flow_ctx:${portalKey}:${phone}`;
+  setBoundedL1(ctxL1Cache, cacheKey, ctx);
+  const redis = getRedisClient();
+  if (redis && isRedisConnected()) {
+    void redis.setex(cacheKey, FLOW_CTX_REDIS_TTL_S, JSON.stringify(ctx)).catch(() => {});
+  }
+}
+
+async function getConfiguredPrivateKeys(): Promise<string[]> {
+  if (cachedPrivateKeys && cachedPrivateKeys.expiresAt > Date.now()) {
+    return cachedPrivateKeys.keys;
+  }
   const configs = await CompanyWhatsAppConfig.find({
     isActive: true,
     'reportFlowConfig.privateKey': { $exists: true, $ne: '' },
@@ -60,16 +92,98 @@ async function decryptFlowRequestFromConfigs(body: EncryptedFlowBody) {
     .select('reportFlowConfig.privateKey')
     .lean();
 
-  for (const cfg of configs) {
-    const pk = cfg?.reportFlowConfig?.privateKey;
-    if (!pk) continue;
+  const keys = configs
+    .map((cfg) => cfg?.reportFlowConfig?.privateKey)
+    .filter((pk): pk is string => Boolean(pk));
+
+  cachedPrivateKeys = { keys, expiresAt: Date.now() + KEY_CACHE_TTL_MS };
+  return keys;
+}
+
+async function decryptFlowRequestFromConfigs(body: EncryptedFlowBody) {
+  let keys = await getConfiguredPrivateKeys();
+  for (const pk of keys) {
     try {
       return decryptWithKey(body, pk);
     } catch {
-      // Try next company key if multi-tenant
+      // Try next key
+    }
+  }
+  // Cache miss fallback: refresh keys once in case a new key was just registered
+  cachedPrivateKeys = null;
+  keys = await getConfiguredPrivateKeys();
+  for (const pk of keys) {
+    try {
+      return decryptWithKey(body, pk);
+    } catch {
+      // Try next key
     }
   }
   throw new Error('Unable to decrypt WhatsApp Flow request with any configured private key');
+}
+
+async function getCachedUserContext(
+  portalKey: ExternalPortalKey,
+  phone: string
+): Promise<ExternalUserContextResult> {
+  const cacheKey = `wa_flow_ctx:${portalKey}:${phone}`;
+  const l1 = ctxL1Cache.get(cacheKey);
+  if (l1 && l1.expiresAt > Date.now()) {
+    return l1.data;
+  }
+  const redis = getRedisClient();
+  if (redis && isRedisConnected()) {
+    try {
+      const hit = await redis.get(cacheKey);
+      if (hit) {
+        const parsed = JSON.parse(hit) as ExternalUserContextResult;
+        setBoundedL1(ctxL1Cache, cacheKey, parsed);
+        return parsed;
+      }
+    } catch {
+      // ignore cache error
+    }
+  }
+  const fresh = await lookupExternalUserContext(portalKey, phone);
+  if (fresh.found) {
+    primeFlowContextCache(portalKey, phone, fresh);
+  }
+  return fresh;
+}
+
+async function getCachedFilterOptions(
+  portalKey: ExternalPortalKey,
+  phone: string,
+  companyId: string,
+  filterKey: string,
+  selectedFilters: Record<string, unknown>
+): Promise<ExternalFilterOption[]> {
+  const z = String(selectedFilters.type_id || 'ALL');
+  const w = String(selectedFilters.location_id || 'ALL');
+  const cacheKey = `wa_flow_flt:${portalKey}:${companyId}:${filterKey}:${z}:${w}`;
+  const l1 = fltL1Cache.get(cacheKey);
+  if (l1 && l1.expiresAt > Date.now()) {
+    return l1.data;
+  }
+  const redis = getRedisClient();
+  if (redis && isRedisConnected()) {
+    try {
+      const hit = await redis.get(cacheKey);
+      if (hit) {
+        const parsed = JSON.parse(hit) as ExternalFilterOption[];
+        setBoundedL1(fltL1Cache, cacheKey, parsed);
+        return parsed;
+      }
+    } catch {
+      // ignore cache error
+    }
+  }
+  const fresh = await lookupExternalFilterOptions(portalKey, phone, companyId, filterKey, selectedFilters);
+  setBoundedL1(fltL1Cache, cacheKey, fresh);
+  if (redis && isRedisConnected()) {
+    void redis.setex(cacheKey, FLOW_FLT_REDIS_TTL_S, JSON.stringify(fresh)).catch(() => {});
+  }
+  return fresh;
 }
 
 function parseFlowToken(flowToken?: string): { portalKey: ExternalPortalKey; phone: string } {
@@ -131,20 +245,24 @@ async function buildFilterScreenData(params: {
     washroomFilterObj.location_id = selectedWashroomId;
   }
 
-  const [zonesRaw, washroomsRaw, cleanersRaw, reviewRaw] = await Promise.all([
+  const [zonesRaw, washroomsRaw, cleanersRaw] = await Promise.all([
     showZone
-      ? lookupExternalFilterOptions(portalKey, phone, comp.companyId, 'type_id', {})
+      ? (comp.filterOptions?.type_id?.length
+          ? Promise.resolve(comp.filterOptions.type_id)
+          : getCachedFilterOptions(portalKey, phone, comp.companyId, 'type_id', {}))
       : Promise.resolve([]),
     showWashroom
-      ? lookupExternalFilterOptions(portalKey, phone, comp.companyId, 'location_id', zoneFilterObj)
+      ? (!zoneFilterObj.type_id && comp.filterOptions?.location_id?.length
+          ? Promise.resolve(comp.filterOptions.location_id)
+          : getCachedFilterOptions(portalKey, phone, comp.companyId, 'location_id', zoneFilterObj))
       : Promise.resolve([]),
     showCleaner
-      ? lookupExternalFilterOptions(portalKey, phone, comp.companyId, 'cleaner_id', washroomFilterObj)
-      : Promise.resolve([]),
-    showReviewStatus
-      ? lookupExternalFilterOptions(portalKey, phone, comp.companyId, 'review_filter', {})
+      ? (!washroomFilterObj.type_id && !washroomFilterObj.location_id && comp.filterOptions?.cleaner_id?.length
+          ? Promise.resolve(comp.filterOptions.cleaner_id)
+          : getCachedFilterOptions(portalKey, phone, comp.companyId, 'cleaner_id', washroomFilterObj))
       : Promise.resolve([]),
   ]);
+  const reviewRaw = comp.filterOptions?.review_filter || [];
 
   const reports = toDropdownItems(
     (comp.reports || []).map((r) => ({ id: r.reportKey, title: r.title }))
@@ -191,65 +309,12 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
     data.portal_key === 'fsm' || data.portal_key === 'saafai' ? data.portal_key : tokenPortal;
 
   if (action === 'INIT') {
-    const ctx = await lookupExternalUserContext(portalKey, phone);
-    if (!ctx.found || ctx.companies.length === 0) {
-      responsePayload = {
-        screen: 'SELECT_FILTERS',
-        data: {
-          portal_key: portalKey,
-          company_id: '',
-          report_type: '',
-          show_report_picker: false,
-          show_zone: false,
-          show_washroom: false,
-          show_cleaner: false,
-          show_review_status: false,
-          reports: [],
-          zones: [{ id: 'ALL', title: 'All Zones' }],
-          washrooms: [{ id: 'ALL', title: 'All Washrooms' }],
-          cleaners: [{ id: 'ALL', title: 'All Cleaners' }],
-          review_statuses: [{ id: 'ALL', title: 'All (Review Status)' }],
-        },
-      };
-      return encryptFlowResponse(responsePayload, aesKey, iv);
-    }
-
-    // Multi-company user (e.g., SUPERADMIN) -> show Company & Report screen first
-    if (ctx.companies.length > 1) {
-      const firstComp = ctx.companies[0];
-      responsePayload = {
-        screen: 'SELECT_CONTEXT',
-        data: {
-          portal_key: portalKey,
-          companies: toDropdownItems(
-            ctx.companies.map((c) => ({ id: c.companyId, title: c.companyName }))
-          ),
-          reports: toDropdownItems(
-            (firstComp.reports || []).map((r) => ({ id: r.reportKey, title: r.title }))
-          ),
-        },
-      };
-      return encryptFlowResponse(responsePayload, aesKey, iv);
-    }
-
-    // Single-company user (ADMIN / SUPERVISOR / CLEANER) -> jump straight to 1-screen Filters & Download
-    const singleComp = ctx.companies[0];
-    const filterData = await buildFilterScreenData({
-      portalKey,
-      phone,
-      comp: singleComp,
-      report: singleComp.reports?.[0],
-      showReportPicker: true,
-    });
-    responsePayload = {
-      screen: 'SELECT_FILTERS',
-      data: filterData,
-    };
-    return encryptFlowResponse(responsePayload, aesKey, iv);
+    const ctx = await getCachedUserContext(portalKey, phone);
+    return encryptFlowResponse(await buildInitialFlowScreen(portalKey, phone, ctx), aesKey, iv);
   }
 
   if (action === 'data_exchange') {
-    const ctx = await lookupExternalUserContext(portalKey, phone);
+    const ctx = await getCachedUserContext(portalKey, phone);
     const comp =
       ctx.companies.find((c) => c.companyId === data.company_id) || ctx.companies[0];
 
@@ -265,9 +330,12 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
           companies: toDropdownItems(
             ctx.companies.map((c) => ({ id: c.companyId, title: c.companyName }))
           ),
-          reports: toDropdownItems(
-            (comp.reports || []).map((r) => ({ id: r.reportKey, title: r.title }))
-          ),
+          reports: (() => {
+            const items = toDropdownItems(
+              (comp.reports || []).map((r) => ({ id: r.reportKey, title: r.title }))
+            );
+            return items.length > 0 ? items : [{ id: 'none', title: 'No Reports Available' }];
+          })(),
         },
       };
       return encryptFlowResponse(responsePayload, aesKey, iv);
@@ -295,4 +363,72 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
   }
 
   throw new Error(`Unsupported WhatsApp Flow action: ${action}`);
+}
+
+export async function buildInitialFlowScreen(
+  portalKey: ExternalPortalKey,
+  phone: string,
+  ctx: ExternalUserContextResult
+): Promise<{ screen: string; data: Record<string, any> }> {
+  if (!ctx.found || ctx.companies.length === 0) {
+    return {
+      screen: 'SELECT_FILTERS',
+      data: {
+        portal_key: portalKey,
+        company_id: '',
+        report_type: '',
+        show_report_picker: false,
+        show_zone: false,
+        show_washroom: false,
+        show_cleaner: false,
+        show_review_status: false,
+        reports: [],
+        zones: [{ id: 'ALL', title: 'All Zones' }],
+        washrooms: [{ id: 'ALL', title: 'All Washrooms' }],
+        cleaners: [{ id: 'ALL', title: 'All Cleaners' }],
+        review_statuses: [{ id: 'ALL', title: 'All (Review Status)' }],
+      },
+    };
+  }
+
+  if (ctx.companies.length > 1) {
+    const firstComp = ctx.companies[0];
+    // Pre-warm first company's filters in background so Next click is instant
+    void buildFilterScreenData({
+      portalKey,
+      phone,
+      comp: firstComp,
+      report: firstComp.reports?.[0],
+      showReportPicker: false,
+    }).catch(() => {});
+
+    return {
+      screen: 'SELECT_CONTEXT',
+      data: {
+        portal_key: portalKey,
+        companies: toDropdownItems(
+          ctx.companies.map((c) => ({ id: c.companyId, title: c.companyName }))
+        ),
+        reports: (() => {
+          const items = toDropdownItems(
+            (firstComp.reports || []).map((r) => ({ id: r.reportKey, title: r.title }))
+          );
+          return items.length > 0 ? items : [{ id: 'none', title: 'No Reports Available' }];
+        })(),
+      },
+    };
+  }
+
+  const singleComp = ctx.companies[0];
+  const filterData = await buildFilterScreenData({
+    portalKey,
+    phone,
+    comp: singleComp,
+    report: singleComp.reports?.[0],
+    showReportPicker: true,
+  });
+  return {
+    screen: 'SELECT_FILTERS',
+    data: filterData,
+  };
 }
