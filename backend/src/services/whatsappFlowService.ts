@@ -181,6 +181,11 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
     return encryptFlowResponse(responsePayload, aesKey, iv);
   }
 
+  if (data?.error) {
+    console.error('⚠️ WhatsApp Flow client error notification:', data.error, data.error_message);
+    return encryptFlowResponse({ data: { acknowledged: true } }, aesKey, iv);
+  }
+
   const { portalKey: tokenPortal, phone } = parseFlowToken(flow_token);
   const portalKey: ExternalPortalKey =
     data.portal_key === 'fsm' || data.portal_key === 'saafai' ? data.portal_key : tokenPortal;
