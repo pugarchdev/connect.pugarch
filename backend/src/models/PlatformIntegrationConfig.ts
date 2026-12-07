@@ -80,7 +80,7 @@ const PlatformIntegrationConfig = mongoose.model<IPlatformIntegrationConfig>(
 );
 
 /**
- * Resolves effective external integration settings by key (e.g., 'safai').
+ * Resolves effective external integration settings by key (e.g., 'saafai').
  * Database settings (configured in SuperAdmin UI) take precedence over .env values.
  */
 export async function getEffectiveIntegrationConfig(

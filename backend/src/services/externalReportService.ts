@@ -76,7 +76,7 @@ export async function lookupExternalUserContext(
   phone: string
 ): Promise<ExternalUserContextResult> {
   const config = await getEffectiveIntegrationConfig(portalKey);
-  const fallbackLabel = portalKey === 'saafai' ? 'Safai Portal' : 'FSM Portal';
+  const fallbackLabel = portalKey === 'saafai' ? 'Saafai Portal' : 'FSM Portal';
 
   if (!config.enabled || !config.baseUrl || !config.apiKey) {
     return {
