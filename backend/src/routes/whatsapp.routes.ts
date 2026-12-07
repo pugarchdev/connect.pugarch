@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { requireDatabaseConnection } from '../middleware/dbConnection';
 import { processWhatsAppMessage } from '../services/dynamicFlowEngine';
-import { getRedisClient, isRedisConnected } from '../config/redis';
+import { getRedisClient, isRedisConnected, ensureRedisConnected } from '../config/redis';
 import Company from '../models/Company';
 import CompanyWhatsAppConfig from '../models/CompanyWhatsAppConfig';
 import WhatsAppSession from '../models/WhatsAppSession';
@@ -30,6 +30,7 @@ type CachedWebhookConfig = {
     enabled?: boolean;
     flowId?: string;
     flowMode?: 'draft' | 'published';
+    singleScreen?: boolean;
   };
 };
 type CachedWebhookTenant = {
@@ -106,7 +107,7 @@ async function getCachedWebhookTenant(phoneNumberId: string): Promise<CachedWebh
     phoneNumberId,
     isActive: true
   })
-    .select('appSecret webhookSecret companyId phoneNumberId businessAccountId accessToken verifyToken rateLimits reportFlowConfig.enabled reportFlowConfig.flowId reportFlowConfig.flowMode')
+    .select('appSecret webhookSecret companyId phoneNumberId businessAccountId accessToken verifyToken rateLimits reportFlowConfig.enabled reportFlowConfig.flowId reportFlowConfig.flowMode reportFlowConfig.singleScreen')
     .lean();
 
   if (!configDoc) {
@@ -248,12 +249,18 @@ router.get('/', requireDatabaseConnection, async (req: Request, res: Response) =
   }
 });
 
+const startWebhookRedisWarmup = (_req: Request, _res: Response, next: () => void) => {
+  void ensureRedisConnected(400);
+  next();
+};
+
 /**
  * ============================================================
  * WEBHOOK RECEIVER (POST)
  * ============================================================
  */
-router.post('/', requireDatabaseConnection, async (req: Request, res: Response) => {
+router.post('/', startWebhookRedisWarmup, requireDatabaseConnection, async (req: Request, res: Response) => {
+  await ensureRedisConnected(250);
   const signedRequest = req as WebhookRequest;
   const body = req.body;
   logger.info(`📥 Webhook POST received`);
@@ -459,37 +466,41 @@ async function handleIncomingMessage(message: any, metadata: any, resolvedCompan
     );
 
     // Process consent commands first (handles STOP early exit & YES/START updates)
-    const isStopCommand = await handleConsentCommand({
+    const consentResult = await handleConsentCommand({
       companyObjectId: company._id,
       from,
       messageText,
       company
     });
-    if (isStopCommand) {
+    if (consentResult === 'stop') {
       logger.info(`⛔ STOP command processed for ${from}, skipping flow execution`);
       return;
     }
 
-    // Parallelize CitizenProfile interaction update + opt_out read and WhatsAppSession lastMessageAt update
-    const [citizenProfile] = await Promise.all([
-      CitizenProfile.findOneAndUpdate(
-        { companyId: company._id, phone_number: from },
-        { $set: { lastUserInteractionAt: new Date(), phoneNumber: from } },
-        { upsert: true, new: true, projection: { opt_out: 1 } }
-      ).lean(),
-      WhatsAppSession.updateOne(
-        { phoneNumber: from, companyId: company._id },
-        { $set: { lastMessageAt: new Date() } },
-        { upsert: false }
-      )
-    ]);
+    let citizenOptOut = false;
+    if (consentResult === 'none') {
+      // Parallelize CitizenProfile interaction update + opt_out read and WhatsAppSession lastMessageAt update
+      const [citizenProfile] = await Promise.all([
+        CitizenProfile.findOneAndUpdate(
+          { companyId: company._id, phone_number: from },
+          { $set: { lastUserInteractionAt: new Date(), phoneNumber: from } },
+          { upsert: true, new: true, projection: { opt_out: 1 } }
+        ).lean(),
+        WhatsAppSession.updateOne(
+          { phoneNumber: from, companyId: company._id },
+          { $set: { lastMessageAt: new Date() } },
+          { upsert: false }
+        )
+      ]);
+      citizenOptOut = Boolean(citizenProfile?.opt_out);
+    }
 
     const normalizedText = (messageText || '').trim().toLowerCase();
     const isOptInCommand =
       ['start', 'resume', 'hi', 'hii', 'hello', 'hie', 'hey', 'menu', 'main menu'].includes(normalizedText) ||
       /^h+i+(e+)?$/i.test(normalizedText) ||
       /^h{2,}$/i.test(normalizedText);
-    if (citizenProfile?.opt_out && !isOptInCommand) {
+    if (citizenOptOut && !isOptInCommand) {
       logger.info(`⛔ Message ignored for opted-out user ${from}`);
       return;
     }
@@ -526,10 +537,10 @@ async function handleConsentCommand({
   from,
   messageText,
   company
-}: ConsentCommandInput): Promise<boolean> {
+}: ConsentCommandInput): Promise<'stop' | 'updated' | 'none'> {
   const normalized = (messageText || '').trim().toLowerCase();
   if (!normalized) {
-    return false;
+    return 'none';
   }
 
   const isStopCommand = normalized === 'stop' || normalized === 'unsubscribe';
@@ -540,7 +551,7 @@ async function handleConsentCommand({
   const isConsentAffirmed = normalized === 'yes' || normalized === 'i agree';
 
   if (!isStopCommand && !isStartCommand && !isConsentAffirmed) {
-    return false;
+    return 'none';
   }
 
   if (isStopCommand) {
@@ -561,61 +572,67 @@ async function handleConsentCommand({
     }
   }
 
+  const now = new Date();
   const consentPatch = isStopCommand
     ? {
       'sessionData.optedOut': true,
       'sessionData.consentStatus': 'opted_out',
       'sessionData.lastConsentAction': 'STOP',
-      'sessionData.lastConsentAt': new Date()
+      'sessionData.lastConsentAt': now
     }
     : isConsentAffirmed
       ? {
         'sessionData.consentStatus': 'consent_given',
         'sessionData.lastConsentAction': 'YES',
-        'sessionData.lastConsentAt': new Date()
+        'sessionData.lastConsentAt': now,
+        lastMessageAt: now
       }
     : {
       'sessionData.optedOut': false,
       'sessionData.consentStatus': 'subscribed',
       'sessionData.lastConsentAction': 'START',
-      'sessionData.lastConsentAt': new Date()
+      'sessionData.lastConsentAt': now,
+      lastMessageAt: now
     };
 
-  await WhatsAppSession.updateOne(
-    { phoneNumber: from, companyId: companyObjectId },
-    {
-      $set: consentPatch
-    },
-    { upsert: false }
-  );
-
-  await CitizenProfile.updateOne(
-    { companyId: companyObjectId, phone_number: from },
-    {
-      $set: isStopCommand
-        ? {
-            opt_out: true,
-            isSubscribed: false,
-            notification_consent: false,
-            notificationConsent: false
-          }
-        : isConsentAffirmed
+  await Promise.all([
+    WhatsAppSession.updateOne(
+      { phoneNumber: from, companyId: companyObjectId },
+      { $set: consentPatch },
+      { upsert: false }
+    ),
+    CitizenProfile.updateOne(
+      { companyId: companyObjectId, phone_number: from },
+      {
+        $set: isStopCommand
           ? {
-              citizen_consent: true,
-              consentGiven: true,
-              citizen_consent_timestamp: new Date(),
-              consentTimestamp: new Date(),
-              consent_source: 'whatsapp_text',
-              isSubscribed: true,
-              opt_out: false
+              opt_out: true,
+              isSubscribed: false,
+              notification_consent: false,
+              notificationConsent: false
             }
-        : {
-            opt_out: false,
-            isSubscribed: true
-          }
-    },
-    { upsert: true }
-  );
+          : isConsentAffirmed
+            ? {
+                citizen_consent: true,
+                consentGiven: true,
+                citizen_consent_timestamp: now,
+                consentTimestamp: now,
+                consent_source: 'whatsapp_text',
+                isSubscribed: true,
+                opt_out: false,
+                lastUserInteractionAt: now,
+                phoneNumber: from
+              }
+          : {
+              opt_out: false,
+              isSubscribed: true,
+              lastUserInteractionAt: now,
+              phoneNumber: from
+            }
+      },
+      { upsert: true }
+    )
+  ]);
 
   if (company && isStopCommand) {
     await sendWhatsAppMessage(
@@ -636,7 +653,7 @@ async function handleConsentCommand({
   }
 
   logger.info(`✅ Consent command processed for ${from}: ${isStopCommand ? 'STOP' : isConsentAffirmed ? 'YES' : 'START'}`);
-  return isStopCommand;
+  return isStopCommand ? 'stop' : 'updated';
 }
 
 /**
@@ -819,12 +836,18 @@ async function markMessageAsProcessed(messageId: string): Promise<void> {
  * Mounted at /webhook/flow, /api/webhook/flow, /api/whatsapp/flow
  * ============================================================
  */
-router.post('/flow', requireDatabaseConnection, async (req: Request, res: Response) => {
+router.post('/flow', startWebhookRedisWarmup, requireDatabaseConnection, async (req: Request, res: Response) => {
+  const startedAt = Date.now();
   try {
+    await ensureRedisConnected(250);
     const encryptedResponse = await handleWhatsAppFlowEndpoint(req.body);
     return res.status(200).type('text/plain').send(encryptedResponse);
   } catch (error: any) {
-    logger.error('❌ WhatsApp Flow endpoint error:', error);
+    logger.error('❌ WhatsApp Flow endpoint error:', {
+      message: error?.message || String(error),
+      elapsedMs: Date.now() - startedAt,
+      stack: error?.stack,
+    });
     const status = /decrypt/i.test(String(error?.message || '')) ? 421 : 500;
     return res.status(status).json({ error: error?.message || 'Flow processing failed' });
   }

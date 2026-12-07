@@ -5,6 +5,7 @@ import { requireSuperAdmin } from '../middleware/rbac';
 import PlatformIntegrationConfig, {
   buildIntegrationAuthHeaders,
   getEffectiveIntegrationConfig,
+  invalidateIntegrationConfigCache,
 } from '../models/PlatformIntegrationConfig';
 import {
   ExternalPortalKey,
@@ -49,6 +50,7 @@ router.get('/:key', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Integration key is required' });
     }
 
+    invalidateIntegrationConfigCache(key);
     const effective = await getEffectiveIntegrationConfig(key);
     return res.json({
       success: true,
@@ -104,6 +106,7 @@ router.put('/:key', async (req: Request, res: Response) => {
       { upsert: true, new: true }
     );
 
+    invalidateIntegrationConfigCache(key);
     const effective = await getEffectiveIntegrationConfig(key);
     return res.json({
       success: true,
@@ -126,6 +129,7 @@ router.put('/:key', async (req: Request, res: Response) => {
 router.post('/:key/test', async (req: Request, res: Response) => {
   try {
     const key = String(req.params.key || '').trim().toLowerCase();
+    invalidateIntegrationConfigCache(key);
     const effective = await getEffectiveIntegrationConfig(key);
 
     if (!effective.baseUrl) {

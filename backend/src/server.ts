@@ -300,8 +300,11 @@ const init = async () => {
     // Configure GCS
     await configureGCS();
 
-  // Connect to MongoDB
-  await connectDatabase();
+  // Connect to MongoDB and Redis in parallel
+  await Promise.all([
+    connectDatabase(),
+    connectRedis().catch(() => null),
+  ]);
 
   const userCount = await User.countDocuments();
   if (userCount === 0) {
@@ -335,12 +338,7 @@ const init = async () => {
   }
   */
 
-  // Connect to Redis (optional)
-  try {
-    await connectRedis();
-  } catch (error: any) {
-    // Redis is optional
-  }
+  // Redis already initiated in parallel above (ensure non-blocking fallback if needed)
 
   // Initialize ID counters (for atomic ID generation)
   try {

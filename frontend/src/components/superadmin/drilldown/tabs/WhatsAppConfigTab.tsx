@@ -83,6 +83,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
     reportFlowEnabled: false,
     reportFlowId: "",
     reportFlowMode: "draft" as "draft" | "published",
+    reportFlowSingleScreen: false,
   });
   const [registeringFlowKey, setRegisteringFlowKey] = useState(false);
   const [savingFlowConfig, setSavingFlowConfig] = useState(false);
@@ -123,6 +124,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
       reportFlowEnabled: Boolean(config.reportFlowConfig?.enabled),
       reportFlowId: config.reportFlowConfig?.flowId || "",
       reportFlowMode: config.reportFlowConfig?.flowMode === "published" ? "published" : "draft",
+      reportFlowSingleScreen: Boolean(config.reportFlowConfig?.singleScreen),
     });
   }, [config]);
 
@@ -262,6 +264,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
           enabled: configForm.reportFlowEnabled,
           flowId: configForm.reportFlowId.trim(),
           flowMode: configForm.reportFlowMode,
+          singleScreen: configForm.reportFlowSingleScreen,
         },
         autoProvisionTemplates: autoProvisionOnSave,
         provisionOptions: {
@@ -312,12 +315,20 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
     const savedEnabled = Boolean(config?.reportFlowConfig?.enabled);
     const savedFlowId = String(config?.reportFlowConfig?.flowId || "").trim();
     const savedMode = config?.reportFlowConfig?.flowMode === "published" ? "published" : "draft";
+    const savedSingleScreen = Boolean(config?.reportFlowConfig?.singleScreen);
     return (
       configForm.reportFlowEnabled !== savedEnabled ||
       configForm.reportFlowId.trim() !== savedFlowId ||
-      configForm.reportFlowMode !== savedMode
+      configForm.reportFlowMode !== savedMode ||
+      configForm.reportFlowSingleScreen !== savedSingleScreen
     );
-  }, [config, configForm.reportFlowEnabled, configForm.reportFlowId, configForm.reportFlowMode]);
+  }, [
+    config,
+    configForm.reportFlowEnabled,
+    configForm.reportFlowId,
+    configForm.reportFlowMode,
+    configForm.reportFlowSingleScreen,
+  ]);
 
   const handleSaveFlowSettings = async () => {
     if (!config?._id) {
@@ -331,6 +342,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
           enabled: configForm.reportFlowEnabled,
           flowId: configForm.reportFlowId.trim(),
           flowMode: configForm.reportFlowMode,
+          singleScreen: configForm.reportFlowSingleScreen,
         },
       });
       toast.success("WhatsApp Flow settings saved");
@@ -464,6 +476,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                           reportFlowEnabled: Boolean(config.reportFlowConfig?.enabled),
                           reportFlowId: config.reportFlowConfig?.flowId || "",
                           reportFlowMode: config.reportFlowConfig?.flowMode === "published" ? "published" : "draft",
+                          reportFlowSingleScreen: Boolean(config.reportFlowConfig?.singleScreen),
                         });
                       }
                     }}
@@ -699,15 +712,26 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                     Replaces multi-step chat menus with a 1–2 screen native WhatsApp form stored per company.
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={configForm.reportFlowEnabled}
-                    onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowEnabled: e.target.checked }))}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  Enable Flow
-                </label>
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={configForm.reportFlowSingleScreen}
+                      onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowSingleScreen: e.target.checked }))}
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    Single-Screen Flow
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={configForm.reportFlowEnabled}
+                      onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowEnabled: e.target.checked }))}
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    Enable Flow
+                  </label>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

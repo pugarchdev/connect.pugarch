@@ -89,6 +89,7 @@ export interface ICompanyWhatsAppConfig extends Document {
     enabled: boolean;
     flowId?: string;
     flowMode?: 'draft' | 'published';
+    singleScreen?: boolean;
     privateKey?: string;
     publicKey?: string;
     keyRegisteredAt?: Date;
@@ -209,6 +210,7 @@ const CompanyWhatsAppConfigSchema: Schema = new Schema(
       enabled: { type: Boolean, default: false },
       flowId: { type: String, trim: true },
       flowMode: { type: String, enum: ['draft', 'published'], default: 'draft' },
+      singleScreen: { type: Boolean, default: false },
       privateKey: { type: String },
       publicKey: { type: String },
       keyRegisteredAt: { type: Date }

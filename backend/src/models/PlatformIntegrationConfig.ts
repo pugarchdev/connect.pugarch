@@ -79,6 +79,20 @@ const PlatformIntegrationConfig = mongoose.model<IPlatformIntegrationConfig>(
   PlatformIntegrationConfigSchema
 );
 
+const INTEGRATION_CONFIG_CACHE_TTL_MS = 60 * 1000;
+const integrationConfigCache = new Map<
+  string,
+  { config: ResolvedIntegrationConfig; expiresAt: number }
+>();
+
+export function invalidateIntegrationConfigCache(key?: string): void {
+  if (key) {
+    integrationConfigCache.delete(key.trim().toLowerCase());
+    return;
+  }
+  integrationConfigCache.clear();
+}
+
 /**
  * Resolves effective external integration settings by key (e.g., 'saafai').
  * Database settings (configured in SuperAdmin UI) take precedence over .env values.
@@ -87,6 +101,11 @@ export async function getEffectiveIntegrationConfig(
   key: string
 ): Promise<ResolvedIntegrationConfig> {
   const normalizedKey = key.trim().toLowerCase();
+  const cached = integrationConfigCache.get(normalizedKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.config;
+  }
+
   const doc = await PlatformIntegrationConfig.findOne({ key: normalizedKey }).lean();
 
   const envBaseUrl =
@@ -98,29 +117,34 @@ export async function getEffectiveIntegrationConfig(
       ? (process.env.SAHAJ_INTEGRATION_API_KEY || '').trim()
       : '';
 
-  if (!doc) {
-    return {
-      key: normalizedKey,
-      name: normalizedKey === 'saafai' ? 'Saafai' : normalizedKey,
-      enabled: Boolean(envBaseUrl && envApiKey),
-      baseUrl: envBaseUrl,
-      apiKey: envApiKey,
-      authHeader: 'x-api-key',
-      timeoutMs: 5000,
-      source: 'env',
-    };
-  }
+  const resolved: ResolvedIntegrationConfig = !doc
+    ? {
+        key: normalizedKey,
+        name: normalizedKey === 'saafai' ? 'Saafai' : normalizedKey,
+        enabled: Boolean(envBaseUrl && envApiKey),
+        baseUrl: envBaseUrl,
+        apiKey: envApiKey,
+        authHeader: 'x-api-key',
+        timeoutMs: 5000,
+        source: 'env',
+      }
+    : {
+        key: doc.key,
+        name: doc.name || (normalizedKey === 'saafai' ? 'Saafai' : normalizedKey),
+        enabled: Boolean(doc.enabled),
+        baseUrl: (doc.baseUrl || envBaseUrl).trim().replace(/\/+$/, ''),
+        apiKey: (doc.apiKey || envApiKey).trim(),
+        authHeader: doc.authHeader === 'authorization-bearer' ? 'authorization-bearer' : 'x-api-key',
+        timeoutMs: Number.isFinite(doc.timeoutMs) ? doc.timeoutMs : 5000,
+        source: 'database',
+      };
 
-  return {
-    key: doc.key,
-    name: doc.name || (normalizedKey === 'saafai' ? 'Saafai' : normalizedKey),
-    enabled: Boolean(doc.enabled),
-    baseUrl: (doc.baseUrl || envBaseUrl).trim().replace(/\/+$/, ''),
-    apiKey: (doc.apiKey || envApiKey).trim(),
-    authHeader: doc.authHeader === 'authorization-bearer' ? 'authorization-bearer' : 'x-api-key',
-    timeoutMs: Number.isFinite(doc.timeoutMs) ? doc.timeoutMs : 5000,
-    source: 'database',
-  };
+  integrationConfigCache.set(normalizedKey, {
+    config: resolved,
+    expiresAt: Date.now() + INTEGRATION_CONFIG_CACHE_TTL_MS,
+  });
+
+  return resolved;
 }
 
 /**

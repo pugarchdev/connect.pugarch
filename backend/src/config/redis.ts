@@ -3,7 +3,7 @@ import { logger } from './logger';
 
 let redisClient: Redis | null = null;
 let errorLogCount = 0;
-let connectionStarted = false;
+let connectPromise: Promise<Redis | null> | null = null;
 
 const redisOptions = {
   keyPrefix: process.env.REDIS_PREFIX || '',
@@ -60,17 +60,36 @@ if (redisClient) {
 }
 
 export const connectRedis = async (): Promise<Redis | null> => {
-  if (!redisClient || connectionStarted || redisClient.status === 'ready') return redisClient;
-  connectionStarted = true;
+  if (!redisClient || redisClient.status === 'ready') return redisClient;
+  if (connectPromise) return connectPromise;
 
+  connectPromise = (async () => {
+    try {
+      await redisClient.connect();
+      logger.info(`Redis connected (prefix: ${process.env.REDIS_PREFIX || 'none'}, tls: ${process.env.REDIS_TLS || 'false'})`);
+      return redisClient;
+    } catch (error: any) {
+      logger.warn(`Redis unavailable: ${error.message || error}; continuing with fallback mode`);
+      connectPromise = null;
+      return null;
+    }
+  })();
+
+  return connectPromise;
+};
+
+export const ensureRedisConnected = async (timeoutMs = 500): Promise<boolean> => {
+  if (!redisClient) return false;
+  if (redisClient.status === 'ready') return true;
   try {
-    await redisClient.connect();
-    logger.info(`Redis connected (prefix: ${process.env.REDIS_PREFIX || 'none'}, tls: ${process.env.REDIS_TLS || 'false'})`);
-    return redisClient;
-  } catch (error: any) {
-    logger.warn(`Redis unavailable: ${error.message || error}; continuing with fallback mode`);
-    return null;
+    await Promise.race([
+      connectRedis(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+    ]);
+  } catch {
+    // ignore
   }
+  return isRedisConnected();
 };
 
 export const getRedisClient = (): Redis | null => {

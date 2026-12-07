@@ -301,11 +301,17 @@ router.post('/', authenticate, requireSuperAdmin, async (req: Request, res: Resp
       // Sanitized update
       const updateData = sanitizeConfigPayload(req.body, true);
       if (updateData.reportFlowConfig && typeof updateData.reportFlowConfig === 'object') {
+        const existingFlow = existing.reportFlowConfig
+          ? (existing.reportFlowConfig as any).toObject?.() ?? existing.reportFlowConfig
+          : {};
         updateData.reportFlowConfig = {
-          ...(existing.reportFlowConfig ? (existing.reportFlowConfig as any).toObject?.() ?? existing.reportFlowConfig : {}),
+          ...existingFlow,
           enabled: Boolean(updateData.reportFlowConfig.enabled),
           flowId: String(updateData.reportFlowConfig.flowId || '').trim(),
           flowMode: updateData.reportFlowConfig.flowMode === 'published' ? 'published' : 'draft',
+          ...(typeof updateData.reportFlowConfig.singleScreen === 'boolean'
+            ? { singleScreen: updateData.reportFlowConfig.singleScreen }
+            : {}),
         };
       }
       
@@ -421,11 +427,17 @@ router.put('/:id', authenticate, requireSuperAdmin, async (req: Request, res: Re
     // Sanitized update
     const updateData = sanitizeConfigPayload(req.body, true);
     if (updateData.reportFlowConfig && typeof updateData.reportFlowConfig === 'object') {
+      const existingFlow = config.reportFlowConfig
+        ? (config.reportFlowConfig as any).toObject?.() ?? config.reportFlowConfig
+        : {};
       updateData.reportFlowConfig = {
-        ...(config.reportFlowConfig ? (config.reportFlowConfig as any).toObject?.() ?? config.reportFlowConfig : {}),
+        ...existingFlow,
         enabled: Boolean(updateData.reportFlowConfig.enabled),
         flowId: String(updateData.reportFlowConfig.flowId || '').trim(),
         flowMode: updateData.reportFlowConfig.flowMode === 'published' ? 'published' : 'draft',
+        ...(typeof updateData.reportFlowConfig.singleScreen === 'boolean'
+          ? { singleScreen: updateData.reportFlowConfig.singleScreen }
+          : {}),
       };
     }
 
@@ -901,6 +913,7 @@ router.post('/:id/register-flow-key', authenticate, requireSuperAdmin, async (re
       enabled: Boolean(config.reportFlowConfig?.enabled),
       flowId: config.reportFlowConfig?.flowId || '',
       flowMode: config.reportFlowConfig?.flowMode === 'published' ? 'published' : 'draft',
+      singleScreen: Boolean(config.reportFlowConfig?.singleScreen),
       privateKey,
       publicKey,
       keyRegisteredAt,

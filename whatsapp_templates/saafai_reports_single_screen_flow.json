@@ -1,0 +1,350 @@
+{
+  "version": "6.0",
+  "data_api_version": "3.0",
+  "routing_model": {
+    "SELECT_FILTERS": []
+  },
+  "screens": [
+    {
+      "id": "SELECT_FILTERS",
+      "title": "Download Report",
+      "terminal": true,
+      "data": {
+        "portal_key": {
+          "type": "string",
+          "__example__": "saafai"
+        },
+        "company_id": {
+          "type": "string",
+          "__example__": "corp-09"
+        },
+        "report_type": {
+          "type": "string",
+          "__example__": "zone_wise"
+        },
+        "show_company_picker": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_report_picker": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_zone": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_washroom": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_cleaner": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_review_status": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "companies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "corp-09",
+              "title": "corp -09"
+            }
+          ]
+        },
+        "reports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "zone_wise",
+              "title": "Zone-Wise Report"
+            }
+          ]
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Zones"
+            }
+          ]
+        },
+        "washrooms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Washrooms"
+            }
+          ]
+        },
+        "cleaners": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Cleaners"
+            }
+          ]
+        },
+        "review_statuses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All (Review Status)"
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Dropdown",
+            "name": "company_id",
+            "label": "Organization / Company",
+            "visible": "${data.show_company_picker}",
+            "init-value": "${data.company_id}",
+            "data-source": "${data.companies}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "event": "company_changed",
+                "portal_key": "${data.portal_key}",
+                "company_id": "${form.company_id}"
+              }
+            }
+          },
+          {
+            "type": "Dropdown",
+            "name": "report_type_override",
+            "label": "Select Report",
+            "visible": "${data.show_report_picker}",
+            "init-value": "${data.report_type}",
+            "data-source": "${data.reports}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "event": "filter_changed",
+                "portal_key": "${data.portal_key}",
+                "company_id": "${form.company_id}",
+                "fallback_company_id": "${data.company_id}",
+                "report_type": "${form.report_type_override}",
+                "fallback_report_type": "${data.report_type}",
+                "zone_id": "${form.zone_id}",
+                "washroom_id": "${form.washroom_id}"
+              }
+            }
+          },
+          {
+            "type": "Dropdown",
+            "name": "zone_id",
+            "label": "Zone",
+            "visible": "${data.show_zone}",
+            "init-value": "ALL",
+            "data-source": "${data.zones}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "event": "filter_changed",
+                "portal_key": "${data.portal_key}",
+                "company_id": "${form.company_id}",
+                "fallback_company_id": "${data.company_id}",
+                "report_type": "${form.report_type_override}",
+                "fallback_report_type": "${data.report_type}",
+                "zone_id": "${form.zone_id}",
+                "washroom_id": "ALL"
+              }
+            }
+          },
+          {
+            "type": "Dropdown",
+            "name": "washroom_id",
+            "label": "Washroom",
+            "visible": "${data.show_washroom}",
+            "init-value": "ALL",
+            "data-source": "${data.washrooms}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "event": "filter_changed",
+                "portal_key": "${data.portal_key}",
+                "company_id": "${form.company_id}",
+                "fallback_company_id": "${data.company_id}",
+                "report_type": "${form.report_type_override}",
+                "fallback_report_type": "${data.report_type}",
+                "zone_id": "${form.zone_id}",
+                "washroom_id": "${form.washroom_id}"
+              }
+            }
+          },
+          {
+            "type": "Dropdown",
+            "name": "cleaner_id",
+            "label": "Cleaner",
+            "visible": "${data.show_cleaner}",
+            "init-value": "ALL",
+            "data-source": "${data.cleaners}"
+          },
+          {
+            "type": "Dropdown",
+            "name": "review_status",
+            "label": "Review Status",
+            "visible": "${data.show_review_status}",
+            "init-value": "ALL",
+            "data-source": "${data.review_statuses}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "date_preset",
+            "label": "Date Range",
+            "required": true,
+            "init-value": "TODAY",
+            "data-source": [
+              {
+                "id": "TODAY",
+                "title": "Today"
+              },
+              {
+                "id": "THIS_MONTH",
+                "title": "This Month"
+              },
+              {
+                "id": "CUSTOM",
+                "title": "Custom Date Range"
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${form.date_preset} == 'CUSTOM'",
+            "then": [
+              {
+                "type": "DatePicker",
+                "name": "start_date",
+                "label": "Start Date",
+                "required": true
+              },
+              {
+                "type": "DatePicker",
+                "name": "end_date",
+                "label": "End Date",
+                "required": true
+              }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "file_format",
+            "label": "File Format",
+            "required": true,
+            "init-value": "pdf",
+            "data-source": [
+              {
+                "id": "pdf",
+                "title": "PDF"
+              },
+              {
+                "id": "xlsx",
+                "title": "XLSX"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Generate Report",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "portal_key": "${data.portal_key}",
+                "company_id": "${form.company_id}",
+                "fallback_company_id": "${data.company_id}",
+                "report_type": "${form.report_type_override}",
+                "fallback_report_type": "${data.report_type}",
+                "zone_id": "${form.zone_id}",
+                "washroom_id": "${form.washroom_id}",
+                "cleaner_id": "${form.cleaner_id}",
+                "review_status": "${form.review_status}",
+                "date_preset": "${form.date_preset}",
+                "start_date": "${form.start_date}",
+                "end_date": "${form.end_date}",
+                "file_format": "${form.file_format}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

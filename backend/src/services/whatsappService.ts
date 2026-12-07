@@ -1131,6 +1131,7 @@ export async function sendWhatsAppFlow(
     flowCta: string;
     flowToken: string;
     mode?: 'draft' | 'published';
+    singleScreen?: boolean;
     initialScreen?: { screen: string; data: Record<string, any> };
   },
   options?: { includeComplianceFooter?: boolean; skipComplianceLookup?: boolean }
@@ -1142,9 +1143,12 @@ export async function sendWhatsAppFlow(
   const composedMessage = applyComplianceFooter(params.bodyText, options?.includeComplianceFooter);
   const normalizedTo = normalizePhoneNumber(to);
 
-  // Meta only allows `navigate` directly to the Flow's entry screen (`SELECT_CONTEXT`).
-  // Single-company roles (`SELECT_FILTERS`) must use `data_exchange` (`INIT`), which is pre-warmed in L1/Redis.
-  const canUseNavigate = params.initialScreen?.screen === 'SELECT_CONTEXT';
+  // Meta allows `navigate` directly to the Flow's entry screen:
+  // - 2-screen Flow (`1985905269460388`): entry screen is `SELECT_CONTEXT`
+  // - Single-screen Flow (`singleScreen: true`): entry screen is `SELECT_FILTERS`
+  const canUseNavigate = params.singleScreen
+    ? params.initialScreen?.screen === 'SELECT_FILTERS'
+    : params.initialScreen?.screen === 'SELECT_CONTEXT';
 
   const buildFlowPayload = (useNavigate: boolean) => ({
     messaging_product: 'whatsapp',
@@ -1186,6 +1190,11 @@ export async function sendWhatsAppFlow(
       response = await whatsappHttpClient.post(url, buildFlowPayload(canUseNavigate), { headers });
     } catch (navErr: any) {
       if (canUseNavigate) {
+        console.warn('⚠️ sendWhatsAppFlow navigate failed, retrying with data_exchange INIT:', {
+          flowId: params.flowId,
+          screen: params.initialScreen?.screen,
+          metaError: navErr?.response?.data?.error || navErr?.message,
+        });
         response = await whatsappHttpClient.post(url, buildFlowPayload(false), { headers });
       } else {
         throw navErr;

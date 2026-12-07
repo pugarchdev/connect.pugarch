@@ -1,8 +1,18 @@
+import https from 'https';
 import axios from 'axios';
 import {
   buildIntegrationAuthHeaders,
   getEffectiveIntegrationConfig,
 } from '../models/PlatformIntegrationConfig';
+
+const externalHttpsAgent = new https.Agent({
+  keepAlive: true,
+  maxSockets: 50,
+});
+
+const externalHttpClient = axios.create({
+  httpsAgent: externalHttpsAgent,
+});
 
 export type ExternalPortalKey = 'saafai' | 'fsm';
 
@@ -88,7 +98,7 @@ export async function lookupExternalUserContext(
   }
 
   const url = `${config.baseUrl}/api/integrations/sahaj/user-context`;
-  const response = await axios.post(
+  const response = await externalHttpClient.post(
     url,
     { phone },
     {
@@ -96,7 +106,7 @@ export async function lookupExternalUserContext(
         'Content-Type': 'application/json',
         ...buildIntegrationAuthHeaders(config),
       },
-      timeout: config.timeoutMs,
+      timeout: Math.max(config.timeoutMs || 5000, 12000),
     }
   );
 
@@ -118,8 +128,16 @@ export async function lookupAllPugarchPortalsForPhone(
   phone: string
 ): Promise<ExternalUserContextResult[]> {
   const keys: ExternalPortalKey[] = ['saafai', 'fsm'];
+  const configs = await Promise.all(keys.map((key) => getEffectiveIntegrationConfig(key)));
+  const activeKeys = keys.filter((_, idx) => {
+    const cfg = configs[idx];
+    return Boolean(cfg.enabled && cfg.baseUrl && cfg.apiKey);
+  });
+
+  if (activeKeys.length === 0) return [];
+
   const settled = await Promise.allSettled(
-    keys.map((key) => lookupExternalUserContext(key, phone))
+    activeKeys.map((key) => lookupExternalUserContext(key, phone))
   );
 
   const foundPortals: ExternalUserContextResult[] = [];
@@ -144,7 +162,7 @@ export async function generateExternalReport(
   }
 
   const url = `${config.baseUrl}/api/integrations/sahaj/reports/generate`;
-  const response = await axios.post(
+  const response = await externalHttpClient.post(
     url,
     {
       phone: input.phone,
@@ -160,7 +178,7 @@ export async function generateExternalReport(
         'Content-Type': 'application/json',
         ...buildIntegrationAuthHeaders(config),
       },
-      timeout: Math.max(config.timeoutMs, 15000),
+      timeout: Math.max(config.timeoutMs || 5000, 20000),
     }
   );
 
@@ -194,7 +212,7 @@ export async function lookupExternalFilterOptions(
     if (!config.enabled || !config.baseUrl || !config.apiKey) return [];
 
     const url = `${config.baseUrl}/api/integrations/sahaj/filter-options`;
-    const response = await axios.post(
+    const response = await externalHttpClient.post(
       url,
       {
         phone,
@@ -207,7 +225,7 @@ export async function lookupExternalFilterOptions(
           'Content-Type': 'application/json',
           ...buildIntegrationAuthHeaders(config),
         },
-        timeout: config.timeoutMs,
+        timeout: Math.max(config.timeoutMs || 5000, 8000),
       }
     );
 
