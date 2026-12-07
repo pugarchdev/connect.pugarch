@@ -40,6 +40,21 @@ export function getScopeFromLevel(level: number): AccessScope {
   return 'assigned';
 }
 
+/**
+ * Resolve a user's numeric hierarchy level (0=SuperAdmin, 1=Company, 2=Dept, 3=SubDept, 4+=Operator).
+ */
+export function resolveUserHierarchyLevel(user: any): number {
+  if (user?.isSuperAdmin) return 0;
+  if (typeof user?.level === 'number') return user.level;
+
+  const role = (user?.role || user?.roleName || '').toString().toLowerCase();
+  if (role.includes('company')) return 1;
+  if (role.includes('department') && !role.includes('sub')) return 2;
+  if (role.includes('sub') && role.includes('department')) return 3;
+  if (role.includes('operator')) return 4;
+  return 4;
+}
+
 export function scopeToUser<T extends Record<string, any>>(user: Partial<ResolvedAccess & IUser>, query: T = {} as T) {
   const scopedQuery = { ...query } as Record<string, any>;
 

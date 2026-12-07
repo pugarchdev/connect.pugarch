@@ -28,6 +28,7 @@ import { normalizePhoneNumber } from '../utils/phoneUtils';
 import { sanitizeGrievanceDetails } from '../utils/sanitize';
 import { getHierarchicalDepartmentAdmins } from '../services/notificationService';
 import { notifyCompanyAdmins } from '../services/inAppNotificationService';
+import { resolveUserHierarchyLevel } from '../utils/accessControl';
 
 const router = express.Router();
 
@@ -148,16 +149,23 @@ router.get('/', requirePermission(Permission.READ_GRIEVANCE), async (req: Reques
       if (currentUser.isSuperAdmin) {
         if (departmentId) query.departmentId = departmentId;
       } else if (currentUser.departmentId || (currentUser.departmentIds && currentUser.departmentIds.length > 0)) {
+        const userLevel = resolveUserHierarchyLevel(currentUser);
         const canAssign = req.checkPermission(Permission.ASSIGN_GRIEVANCE);
-        if (!canAssign) {
+        const rootDeptIds = currentUser.departmentIds && currentUser.departmentIds.length > 0
+          ? currentUser.departmentIds.map(id => id.toString())
+          : currentUser.departmentId ? [currentUser.departmentId.toString()] : [];
+
+        if (userLevel === 1) {
+          // Company Admin: full company visibility
+        } else if (userLevel >= 4 && !canAssign) {
+          // Operator without assignment permission: only grievances assigned to them
           query.assignedTo = currentUser._id;
         } else {
-          // Hierarchical scoping: include all sub-departments
+          // Department Admin (level 2) sees descendants; Sub-Department Admin (level 3) sees their assigned department(s)
           const { getDepartmentHierarchyIds } = await import('../utils/departmentUtils');
-          const rootDeptIds = currentUser.departmentIds && currentUser.departmentIds.length > 0 
-            ? currentUser.departmentIds.map(id => id.toString())
-            : currentUser.departmentId ? [currentUser.departmentId.toString()] : [];
-          const deptIds = await getDepartmentHierarchyIds(rootDeptIds);
+          const deptIds = userLevel === 2
+            ? await getDepartmentHierarchyIds(rootDeptIds)
+            : rootDeptIds;
           query.$or = [
             { departmentId: { $in: deptIds } },
             { subDepartmentId: { $in: deptIds } },
@@ -1211,10 +1219,10 @@ router.get('/:id', requirePermission(Permission.READ_GRIEVANCE), async (req: Req
       const isAssignee = assignedToId === currentUser._id.toString() || additionalAssigneeIds.includes(currentUser._id.toString());
 
       if (!isCompanyAdmin && !isAssignee && (currentUser.departmentId || (currentUser.departmentIds && currentUser.departmentIds.length > 0))) {
-        // Dynamic check: Users with assignment permission (Admins) see hierarchy. Others only see their own.
+        const userLevel = resolveUserHierarchyLevel(currentUser);
         const canAssign = req.checkPermission(Permission.ASSIGN_GRIEVANCE);
-        if (!canAssign) {
-          // If not assigned to them and they aren't an admin, deny access
+        if (userLevel >= 4 && !canAssign) {
+          // If not assigned to them and they aren't a department/sub-department admin, deny access
           res.status(403).json({ success: false, message: 'Access denied - not assigned to you' });
           return;
         } else {
@@ -1226,7 +1234,9 @@ router.get('/:id', requirePermission(Permission.READ_GRIEVANCE), async (req: Req
           }
 
           const { getDepartmentHierarchyIds } = await import('../utils/departmentUtils');
-          const authorizedDeptIds = await getDepartmentHierarchyIds(userDepts);
+          const authorizedDeptIds = userLevel === 2
+            ? await getDepartmentHierarchyIds(userDepts)
+            : userDepts;
 
           const grievanceDeptId = (grievance.departmentId as any)?._id?.toString() || grievance.departmentId?.toString();
           const grievanceSubDeptId = (grievance.subDepartmentId as any)?._id?.toString() || grievance.subDepartmentId?.toString();

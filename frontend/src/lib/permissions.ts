@@ -251,3 +251,10 @@ export function isCompanyAdminOrHigher(user?: { isSuperAdmin?: boolean; level?: 
 export function isDepartmentAdminOrHigher(user?: { isSuperAdmin?: boolean; level?: number } | null): boolean {
   return Boolean(user?.isSuperAdmin) || (user?.level ?? Number.MAX_SAFE_INTEGER) <= 2;
 }
+
+/**
+ * Check if user is SubDepartmentAdmin or higher
+ */
+export function isSubDepartmentAdminOrHigher(user?: { isSuperAdmin?: boolean; level?: number } | null): boolean {
+  return Boolean(user?.isSuperAdmin) || (user?.level ?? Number.MAX_SAFE_INTEGER) <= 3;
+}

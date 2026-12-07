@@ -2864,8 +2864,8 @@ function DashboardPageClientContent() {
       return data;
     }
 
-    // For lower level users (Operators, Sub-Department etc.), only show items assigned to them
-    if (user && !isDepartmentAdminOrHigher(user) && user.id) {
+    // For operator-level users (level >= 4), only show items assigned to them
+    if (user && isOperatorRole && user.id) {
       if (tab === "grievances" || tab === "appointments") {
         filteredData = data.filter((item) => {
           const assignedToId = item.assignedTo?._id || item.assignedTo;

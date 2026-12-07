@@ -5,6 +5,7 @@ import Appointment from '../models/Appointment';
 import Department from '../models/Department';
 import User from '../models/User';
 import { getDepartmentHierarchyIds } from '../utils/departmentUtils';
+import { resolveUserHierarchyLevel } from '../utils/accessControl';
 
 import { Permission, UserRole, GrievanceStatus, AppointmentStatus, Module, SLA_CONFIG } from '../config/constants';
 
@@ -80,18 +81,6 @@ const setCachedDashboardPayload = (key: string, payload: any) => {
     payload,
     expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS,
   });
-};
-
-const resolveUserHierarchyLevel = (user: any): number => {
-  if (user?.isSuperAdmin) return 0;
-  if (typeof user?.level === 'number') return user.level;
-
-  const role = (user?.role || user?.roleName || '').toString().toLowerCase();
-  if (role.includes('company')) return 1;
-  if (role.includes('department') && !role.includes('sub')) return 2;
-  if (role.includes('sub') && role.includes('department')) return 3;
-  if (role.includes('operator')) return 4;
-  return 4;
 };
 
 const getAnalyticsBaseQuery = async (req: any, companyId?: any, departmentId?: any) => {
