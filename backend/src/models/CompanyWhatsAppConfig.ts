@@ -83,6 +83,16 @@ export interface ICompanyWhatsAppConfig extends Document {
   templateMappings?: {
     [eventKey: string]: string; // Maps 'GRIEVANCE_CREATED' -> 'template_name'
   };
+
+  // Meta WhatsApp Flow Configuration (for dynamic report downloads, etc.)
+  reportFlowConfig?: {
+    enabled: boolean;
+    flowId?: string;
+    flowMode?: 'draft' | 'published';
+    privateKey?: string;
+    publicKey?: string;
+    keyRegisteredAt?: Date;
+  };
 }
 
 const CompanyWhatsAppConfigSchema: Schema = new Schema(
@@ -194,6 +204,14 @@ const CompanyWhatsAppConfigSchema: Schema = new Schema(
       type: Map,
       of: String,
       default: {}
+    },
+    reportFlowConfig: {
+      enabled: { type: Boolean, default: false },
+      flowId: { type: String, trim: true },
+      flowMode: { type: String, enum: ['draft', 'published'], default: 'draft' },
+      privateKey: { type: String },
+      publicKey: { type: String },
+      keyRegisteredAt: { type: Date }
     }
   },
   {

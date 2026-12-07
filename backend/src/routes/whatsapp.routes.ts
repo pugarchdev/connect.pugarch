@@ -9,6 +9,7 @@ import WhatsAppSession from '../models/WhatsAppSession';
 import CitizenProfile from '../models/CitizenProfile';
 import { logger } from '../config/logger';
 import { sendWhatsAppMessage, sendWhatsAppTemplate } from '../services/whatsappService';
+import { handleWhatsAppFlowEndpoint } from '../services/whatsappFlowService';
 import { verifyWebhookSignature as verifyWebhookSignatureDigest } from '../utils/verifyWebhookSignature';
 import { authenticate } from '../middleware/auth';
 import { resolveAuthorizedCompanyId } from '../utils/accessControl';
@@ -25,6 +26,11 @@ type CachedWebhookConfig = {
   webhookSecret?: string;
   appSecret?: string;
   rateLimits?: any;
+  reportFlowConfig?: {
+    enabled?: boolean;
+    flowId?: string;
+    flowMode?: 'draft' | 'published';
+  };
 };
 type CachedWebhookTenant = {
   config: CachedWebhookConfig;
@@ -100,7 +106,7 @@ async function getCachedWebhookTenant(phoneNumberId: string): Promise<CachedWebh
     phoneNumberId,
     isActive: true
   })
-    .select('appSecret webhookSecret companyId phoneNumberId businessAccountId accessToken verifyToken rateLimits')
+    .select('appSecret webhookSecret companyId phoneNumberId businessAccountId accessToken verifyToken rateLimits reportFlowConfig.enabled reportFlowConfig.flowId reportFlowConfig.flowMode')
     .lean();
 
   if (!configDoc) {
@@ -121,7 +127,8 @@ async function getCachedWebhookTenant(phoneNumberId: string): Promise<CachedWebh
     verifyToken: configDoc.verifyToken,
     webhookSecret: configDoc.webhookSecret,
     appSecret: configDoc.appSecret,
-    rateLimits: configDoc.rateLimits
+    rateLimits: configDoc.rateLimits,
+    reportFlowConfig: configDoc.reportFlowConfig
   };
 
   (company as any).whatsappConfig = {
@@ -129,7 +136,8 @@ async function getCachedWebhookTenant(phoneNumberId: string): Promise<CachedWebh
     businessAccountId: config.businessAccountId,
     accessToken: config.accessToken,
     verifyToken: config.verifyToken,
-    rateLimits: config.rateLimits
+    rateLimits: config.rateLimits,
+    reportFlowConfig: config.reportFlowConfig
   };
 
   const tenant: CachedWebhookTenant = { config, company };
@@ -663,6 +671,11 @@ async function handleInteractiveMessage(message: any, metadata: any, resolvedCom
       messageText = interactive.list_reply?.title || '';
     }
 
+    if (interactive?.type === 'nfm_reply') {
+      buttonId = 'ext_report_flow_submit';
+      messageText = interactive.nfm_reply?.response_json || '{}';
+    }
+
     if (!buttonId) return;
 
     console.log(`🔘 Button "${buttonId}" clicked by ${from}`);
@@ -728,6 +741,9 @@ function shouldProcessInboundMessage(message: any): boolean {
         String(message.interactive?.list_reply?.id || '').trim() ||
         String(message.interactive?.list_reply?.title || '').trim()
       );
+    }
+    if (interactiveType === 'nfm_reply') {
+      return Boolean(String(message.interactive?.nfm_reply?.response_json || '').trim());
     }
     return false;
   }
@@ -796,6 +812,23 @@ async function markMessageAsProcessed(messageId: string): Promise<void> {
     }
   }
 }
+
+/**
+ * ============================================================
+ * WHATSAPP FLOW ENDPOINT (ENCRYPTED DATA EXCHANGE)
+ * Mounted at /webhook/flow, /api/webhook/flow, /api/whatsapp/flow
+ * ============================================================
+ */
+router.post('/flow', requireDatabaseConnection, async (req: Request, res: Response) => {
+  try {
+    const encryptedResponse = await handleWhatsAppFlowEndpoint(req.body);
+    return res.status(200).type('text/plain').send(encryptedResponse);
+  } catch (error: any) {
+    logger.error('❌ WhatsApp Flow endpoint error:', error);
+    const status = /decrypt/i.test(String(error?.message || '')) ? 421 : 500;
+    return res.status(status).json({ error: error?.message || 'Flow processing failed' });
+  }
+});
 
 export default router;
 

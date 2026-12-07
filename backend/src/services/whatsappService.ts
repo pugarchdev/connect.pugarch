@@ -1118,6 +1118,74 @@ export async function sendWhatsAppCTA(
 
 /**
  * ============================================================
+ * SEND WHATSAPP FLOW MESSAGE (INTERACTIVE NATIVE FORM)
+ * ============================================================
+ */
+export async function sendWhatsAppFlow(
+  company: any,
+  to: string,
+  params: {
+    bodyText: string;
+    headerText?: string;
+    flowId: string;
+    flowCta: string;
+    flowToken: string;
+    mode?: 'draft' | 'published';
+  },
+  options?: { includeComplianceFooter?: boolean; skipComplianceLookup?: boolean }
+): Promise<any> {
+  await enforceMessagingPolicy(company, to, 'freeform', undefined, options);
+  await enforceRateLimit(company, to);
+  const { url, headers } = getWhatsAppConfig(company);
+
+  const composedMessage = applyComplianceFooter(params.bodyText, options?.includeComplianceFooter);
+  const normalizedTo = normalizePhoneNumber(to);
+
+  const payload = {
+    messaging_product: 'whatsapp',
+    to: normalizedTo,
+    type: 'interactive',
+    interactive: {
+      type: 'flow',
+      ...(params.headerText ? { header: { type: 'text', text: safeText(params.headerText, 60) } } : {}),
+      body: {
+        text: safeText(composedMessage, 1024),
+      },
+      action: {
+        name: 'flow',
+        parameters: {
+          flow_message_version: '3',
+          flow_token: params.flowToken,
+          flow_id: params.flowId,
+          flow_cta: safeText(params.flowCta, 20),
+          flow_action: 'data_exchange',
+          ...(params.mode === 'draft' ? { mode: 'draft' } : {}),
+        },
+      },
+    },
+  };
+
+  try {
+    const response = await whatsappHttpClient.post(url, payload, { headers });
+    console.log(`✅ [WhatsApp API] Flow (${params.flowId}) sent to ${to} (${company.name})`);
+    logOutgoingMessage(company, to, composedMessage, 'flow');
+    return {
+      success: true,
+      messageId: response.data.messages?.[0]?.id,
+    };
+  } catch (error: any) {
+    logMetaError(error, {
+      action: 'send_flow',
+      to,
+      company: company?.name,
+      flowId: params.flowId,
+    });
+    throw error;
+  }
+}
+
+/**
+ * ============================================================
  * SEND LIST MESSAGE
  * ============================================================
  */

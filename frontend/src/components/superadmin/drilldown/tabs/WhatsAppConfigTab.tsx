@@ -80,7 +80,11 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
     accessToken: "",
     verifyToken: "",
     webhookSecret: "",
+    reportFlowEnabled: false,
+    reportFlowId: "",
+    reportFlowMode: "draft" as "draft" | "published",
   });
+  const [registeringFlowKey, setRegisteringFlowKey] = useState(false);
   const [creatingNew, setCreatingNew] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [showToken, setShowToken] = useState(false);
@@ -115,6 +119,9 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
       accessToken: config.accessToken || "",
       verifyToken: config.verifyToken || "",
       webhookSecret: config.webhookSecret || "",
+      reportFlowEnabled: Boolean(config.reportFlowConfig?.enabled),
+      reportFlowId: config.reportFlowConfig?.flowId || "",
+      reportFlowMode: config.reportFlowConfig?.flowMode === "published" ? "published" : "draft",
     });
   }, [config]);
 
@@ -250,6 +257,11 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
         accessToken: configForm.accessToken.trim(),
         verifyToken: configForm.verifyToken.trim(),
         webhookSecret: configForm.webhookSecret.trim(),
+        reportFlowConfig: {
+          enabled: configForm.reportFlowEnabled,
+          flowId: configForm.reportFlowId.trim(),
+          flowMode: configForm.reportFlowMode,
+        },
         autoProvisionTemplates: autoProvisionOnSave,
         provisionOptions: {
           language: provisionLanguage,
@@ -294,6 +306,28 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
       setSavingConfig(false);
     }
   };
+
+  const handleRegisterFlowKey = async () => {
+    if (!config?._id) return;
+    try {
+      setRegisteringFlowKey(true);
+      const res = await whatsappAPI.registerFlowKey(config._id, false);
+      toast.success(res?.message || "Flow encryption key registered with Meta");
+      invalidate(JSON.stringify(["whatsapp-config", companyId]));
+      await refetchConfig();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || "Failed to register Flow encryption key");
+    } finally {
+      setRegisteringFlowKey(false);
+    }
+  };
+
+  const flowEndpointUrl = useMemo(() => {
+    const apiBase = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/api\/?$/, "").replace(/\/+$/, "");
+    if (apiBase) return `${apiBase}/webhook/flow`;
+    if (typeof window !== "undefined") return `${window.location.origin}/webhook/flow`;
+    return "/webhook/flow";
+  }, []);
 
   const handleSendTemplate = async (payload: {
     to: string;
@@ -391,6 +425,9 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                           accessToken: config.accessToken || "",
                           verifyToken: config.verifyToken || "",
                           webhookSecret: config.webhookSecret || "",
+                          reportFlowEnabled: Boolean(config.reportFlowConfig?.enabled),
+                          reportFlowId: config.reportFlowConfig?.flowId || "",
+                          reportFlowMode: config.reportFlowConfig?.flowMode === "published" ? "published" : "draft",
                         });
                       }
                     }}
@@ -615,6 +652,114 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                   {copiedField === "webhookSecret" ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
+            </div>
+
+            {/* Meta WhatsApp Flow (Dynamic Reports) */}
+            <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">Meta WhatsApp Flow (Saafai / FSM Reports)</h4>
+                  <p className="text-xs text-slate-500">
+                    Replaces multi-step chat menus with a 1–2 screen native WhatsApp form stored per company.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={!isActuallyEditing}
+                    checked={isActuallyEditing ? configForm.reportFlowEnabled : Boolean(config?.reportFlowConfig?.enabled)}
+                    onChange={(e) => setConfigForm({ ...configForm, reportFlowEnabled: e.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  Enable Flow
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Meta Flow ID</label>
+                  <input
+                    type="text"
+                    value={isActuallyEditing ? configForm.reportFlowId : (config?.reportFlowConfig?.flowId ?? "")}
+                    onChange={(e) => setConfigForm({ ...configForm, reportFlowId: e.target.value })}
+                    readOnly={!isActuallyEditing}
+                    className={`w-full p-2.5 border rounded-xl text-xs ${
+                      isActuallyEditing
+                        ? "bg-white border-indigo-200 text-slate-700"
+                        : "bg-white border-slate-200 text-slate-600"
+                    }`}
+                    placeholder="e.g. 1985905269460388"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Mode</label>
+                  <select
+                    disabled={!isActuallyEditing}
+                    value={isActuallyEditing ? configForm.reportFlowMode : (config?.reportFlowConfig?.flowMode ?? "draft")}
+                    onChange={(e) => setConfigForm({ ...configForm, reportFlowMode: e.target.value as "draft" | "published" })}
+                    className="w-full p-2.5 border rounded-xl text-xs bg-white border-slate-200 text-slate-700 disabled:bg-slate-100"
+                  >
+                    <option value="draft">Draft (Testing)</option>
+                    <option value="published">Published (Live)</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-2 space-y-1.5">
+                  <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Endpoint URL (Paste in Meta Flows Editor)</label>
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      readOnly
+                      value={flowEndpointUrl}
+                      className="w-full p-2.5 pr-10 border rounded-xl text-xs bg-white border-slate-200 text-slate-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(flowEndpointUrl, "flowEndpointUrl")}
+                      className="absolute right-2 p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                      title="Copy Flow Endpoint URL"
+                    >
+                      {copiedField === "flowEndpointUrl" ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {!creatingNew && config?._id && (
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-slate-200">
+                  <div className="text-xs text-slate-600 flex items-center gap-1.5">
+                    {config?.reportFlowConfig?.keyRegisteredAt ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>
+                          Encryption key registered with Meta ({new Date(config.reportFlowConfig.keyRegisteredAt).toLocaleDateString()})
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle className="w-4 h-4 text-amber-600" />
+                        <span>Encryption key not registered with Meta yet</span>
+                      </>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={registeringFlowKey}
+                    onClick={handleRegisterFlowKey}
+                    className="gap-1.5"
+                  >
+                    <Key className="w-3.5 h-3.5" />
+                    {registeringFlowKey
+                      ? "Registering..."
+                      : config?.reportFlowConfig?.keyRegisteredAt
+                      ? "Re-register Key with Meta"
+                      : "Generate & Register Key with Meta"}
+                  </Button>
+                </div>
+              )}
             </div>
 
             {isActuallyEditing && (

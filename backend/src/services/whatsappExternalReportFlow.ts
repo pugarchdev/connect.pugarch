@@ -11,9 +11,11 @@ import {
   isPugarchCompany,
   lookupAllPugarchPortalsForPhone,
   lookupExternalFilterOptions,
+  lookupExternalUserContext,
 } from './externalReportService';
 import {
   sendWhatsAppButtons,
+  sendWhatsAppFlow,
   sendWhatsAppList,
   sendWhatsAppMedia,
   sendWhatsAppMessage,
@@ -374,6 +376,24 @@ export async function handleExternalReportGreetingExtension(
       }
     );
 
+    const flowCfg = (company as any)?.whatsappConfig?.reportFlowConfig;
+    if (flowCfg?.enabled && flowCfg?.flowId) {
+      await sendWhatsAppFlow(
+        company,
+        from,
+        {
+          headerText: p.portalLabel,
+          bodyText: msg,
+          flowId: flowCfg.flowId,
+          flowCta: 'Download Report',
+          flowToken: `${p.portalKey}:${from}`,
+          mode: flowCfg.flowMode === 'published' ? 'published' : 'draft',
+        },
+        { includeComplianceFooter: false }
+      );
+      return true;
+    }
+
     await sendWhatsAppButtons(
       company,
       from,
@@ -437,6 +457,87 @@ export async function handleExternalReportInteraction(
   session: UserSession
 ): Promise<boolean> {
   if (!isPugarchCompany(company)) return false;
+
+  // 0. Handle Meta WhatsApp Flow submission (nfm_reply)
+  if (buttonId === 'ext_report_flow_submit') {
+    let payload: Record<string, any> = {};
+    try {
+      payload = JSON.parse(rawInput || '{}');
+    } catch {
+      await sendWhatsAppMessage(company, from, 'Could not read report form submission. Send "Hi" to try again.');
+      return true;
+    }
+
+    const portalKey: ExternalPortalKey = payload.portal_key === 'fsm' ? 'fsm' : 'saafai';
+    const ctx = await lookupExternalUserContext(portalKey, from);
+    const comp = ctx.companies.find((c) => c.companyId === payload.company_id) || ctx.companies[0];
+    const reportKey = String(payload.report_type || payload.fallback_report_type || '').trim();
+    const report = comp?.reports.find((r) => r.reportKey === reportKey) || comp?.reports?.[0];
+
+    if (!ctx.found || !comp || !report) {
+      await sendWhatsAppMessage(company, from, 'Report permissions could not be verified. Send "Hi" to start again.');
+      return true;
+    }
+
+    const normalizeFlowDate = (val: unknown): string | undefined => {
+      if (!val) return undefined;
+      const str = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+      const ms = Number(str);
+      if (Number.isFinite(ms) && ms > 1000000000) {
+        return formatIsoDate(new Date(ms));
+      }
+      return undefined;
+    };
+
+    const now = new Date();
+    let fromDate = formatIsoDate(now);
+    let toDate = formatIsoDate(now);
+    const preset = String(payload.date_preset || 'TODAY').toUpperCase();
+
+    if (preset === 'THIS_MONTH') {
+      fromDate = formatIsoDate(new Date(now.getFullYear(), now.getMonth(), 1));
+    } else if (preset === 'CUSTOM') {
+      const customFrom = normalizeFlowDate(payload.start_date);
+      const customTo = normalizeFlowDate(payload.end_date);
+      if (customFrom && customTo) {
+        fromDate = customFrom;
+        toDate = customTo;
+      }
+    }
+
+    const filters: Record<string, unknown> = {};
+    if (payload.zone_id && payload.zone_id !== 'ALL') filters.type_id = payload.zone_id;
+    if (payload.washroom_id && payload.washroom_id !== 'ALL') filters.location_id = payload.washroom_id;
+    if (payload.cleaner_id && payload.cleaner_id !== 'ALL') filters.cleaner_id = payload.cleaner_id;
+    if (payload.review_status && payload.review_status !== 'ALL') filters.review_filter = payload.review_status;
+
+    session.data = {
+      ...(session.data || {}),
+      extReportPortalKey: portalKey,
+      extReportCompanyId: comp.companyId,
+      extReportKey: report.reportKey,
+      extReportFilters: filters,
+    };
+    await updateSession(session);
+
+    const format = String(payload.file_format || 'pdf').toLowerCase() === 'xlsx' ? 'xlsx' : 'pdf';
+    const flow = await ensurePugarchExternalReportFlow(company);
+    await generateAndDeliverReport(
+      company,
+      from,
+      session,
+      portalKey,
+      comp.companyId,
+      report.reportKey,
+      report.title,
+      format,
+      flow,
+      fromDate,
+      toDate
+    );
+    return true;
+  }
 
   const portals: ExternalUserContextResult[] = Array.isArray(session.data?.externalReportPortals)
     ? session.data.externalReportPortals
@@ -708,6 +809,24 @@ export async function handleExternalReportInteraction(
 
   if (inferredPortalKey) {
     const portalKey = inferredPortalKey;
+    const flowCfg = (company as any)?.whatsappConfig?.reportFlowConfig;
+    if (flowCfg?.enabled && flowCfg?.flowId) {
+      await sendWhatsAppFlow(
+        company,
+        from,
+        {
+          headerText: portalKey === 'fsm' ? 'FSM Reports' : 'Saafai Reports',
+          bodyText: 'Tap below to configure filters and download your report.',
+          flowId: flowCfg.flowId,
+          flowCta: 'Download Report',
+          flowToken: `${portalKey}:${from}`,
+          mode: flowCfg.flowMode === 'published' ? 'published' : 'draft',
+        },
+        { includeComplianceFooter: false }
+      );
+      return true;
+    }
+
     let portal = portals.find((p) => p.portalKey === portalKey);
     if (!portal) {
       const refreshed = await lookupAllPugarchPortalsForPhone(from);

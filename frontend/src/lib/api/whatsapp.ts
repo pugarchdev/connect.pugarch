@@ -17,4 +17,7 @@ export const whatsappAPI = {
       payload,
       payload.autoProvisionTemplates ? { timeout: 120000 } : undefined,
     ),
+
+  registerFlowKey: async (configId: string, regenerate = false): Promise<any> =>
+    apiClient.post(`/whatsapp-config/${configId}/register-flow-key`, { regenerate }),
 };

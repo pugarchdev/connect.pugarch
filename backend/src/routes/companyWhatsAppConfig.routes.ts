@@ -1,6 +1,9 @@
 import express, { Request, Response } from 'express';
 import mongoose from 'mongoose';
+import crypto from 'crypto';
+import axios from 'axios';
 import CompanyWhatsAppConfig from '../models/CompanyWhatsAppConfig';
+import { getRedisClient, isRedisConnected } from '../config/redis';
 import CompanyWhatsAppTemplate from '../models/CompanyWhatsAppTemplate';
 import { FlowCacheService } from '../services/flowCacheService';
 import { authenticate } from '../middleware/auth';
@@ -188,9 +191,10 @@ router.get('/company/:companyId', authenticate, async (req: Request, res: Respon
     }
 
     let configQuery = CompanyWhatsAppConfig.findOne({ companyId: authScope.companyObjectId })
-      .populate('activeFlows.flowId', 'flowName flowType isActive');
+      .populate('activeFlows.flowId', 'flowName flowType isActive')
+      .select('-reportFlowConfig.privateKey');
     if (!req.user?.isSuperAdmin) {
-      configQuery = configQuery.select('-accessToken -verifyToken -webhookSecret -appSecret');
+      configQuery = configQuery.select('-accessToken -verifyToken -webhookSecret -appSecret -reportFlowConfig.privateKey');
     }
     const config = await configQuery;
 
@@ -296,10 +300,22 @@ router.post('/', authenticate, requireSuperAdmin, async (req: Request, res: Resp
       
       // Sanitized update
       const updateData = sanitizeConfigPayload(req.body, true);
+      if (updateData.reportFlowConfig && typeof updateData.reportFlowConfig === 'object') {
+        updateData.reportFlowConfig = {
+          ...(existing.reportFlowConfig ? (existing.reportFlowConfig as any).toObject?.() ?? existing.reportFlowConfig : {}),
+          enabled: Boolean(updateData.reportFlowConfig.enabled),
+          flowId: String(updateData.reportFlowConfig.flowId || '').trim(),
+          flowMode: updateData.reportFlowConfig.flowMode === 'published' ? 'published' : 'draft',
+        };
+      }
       
       Object.assign(existing, updateData);
       existing.updatedBy = user._id;
       await existing.save();
+      const redis = getRedisClient();
+      if (redis && isRedisConnected() && existing.phoneNumberId) {
+        void redis.del(`wa_tenant:${existing.phoneNumberId}`).catch(() => {});
+      }
 
       const templateProvisioning = await maybeAutoProvisionTemplates(existing, req.body);
 
@@ -404,12 +420,24 @@ router.put('/:id', authenticate, requireSuperAdmin, async (req: Request, res: Re
 
     // Sanitized update
     const updateData = sanitizeConfigPayload(req.body, true);
+    if (updateData.reportFlowConfig && typeof updateData.reportFlowConfig === 'object') {
+      updateData.reportFlowConfig = {
+        ...(config.reportFlowConfig ? (config.reportFlowConfig as any).toObject?.() ?? config.reportFlowConfig : {}),
+        enabled: Boolean(updateData.reportFlowConfig.enabled),
+        flowId: String(updateData.reportFlowConfig.flowId || '').trim(),
+        flowMode: updateData.reportFlowConfig.flowMode === 'published' ? 'published' : 'draft',
+      };
+    }
 
     Object.assign(config, updateData);
     config.updatedBy = user._id;
     
     await config.save();
     await FlowCacheService.invalidateCompanyCache(config.companyId.toString());
+    const redis = getRedisClient();
+    if (redis && isRedisConnected() && config.phoneNumberId) {
+      void redis.del(`wa_tenant:${config.phoneNumberId}`).catch(() => {});
+    }
 
     const templateProvisioning = await maybeAutoProvisionTemplates(config, req.body);
 
@@ -819,6 +847,87 @@ router.delete('/company/:companyId/templates/:templateKey', authenticate, requir
     res.json({ success: true, message: 'Template and its variations deleted successfully' });
   } catch (error: any) {
     res.status(500).json({ success: false, message: 'Failed to delete template', error: error.message });
+  }
+});
+
+/**
+ * @route   POST /api/whatsapp-config/:id/register-flow-key
+ * @desc    Generate RSA-2048 key pair (if needed) and register public key with Meta for WhatsApp Flows
+ * @access  Private/SuperAdmin
+ */
+router.post('/:id/register-flow-key', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const user = (req as any).user;
+    const { regenerate = false } = req.body || {};
+
+    const config = await CompanyWhatsAppConfig.findById(req.params.id);
+    if (!config) {
+      return res.status(404).json({ success: false, message: 'WhatsApp configuration not found' });
+    }
+    if (!config.phoneNumberId || !config.accessToken) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone Number ID and Permanent Access Token are required before registering Flow encryption keys'
+      });
+    }
+
+    let privateKey = config.reportFlowConfig?.privateKey || '';
+    let publicKey = config.reportFlowConfig?.publicKey || '';
+
+    if (regenerate || !privateKey || !publicKey) {
+      const pair = crypto.generateKeyPairSync('rsa', {
+        modulusLength: 2048,
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      });
+      privateKey = pair.privateKey;
+      publicKey = pair.publicKey;
+    }
+
+    await axios.post(
+      `https://graph.facebook.com/v18.0/${config.phoneNumberId}/whatsapp_business_encryption`,
+      { business_public_key: publicKey },
+      {
+        headers: {
+          Authorization: `Bearer ${config.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        timeout: 15000,
+      }
+    );
+
+    const keyRegisteredAt = new Date();
+    config.reportFlowConfig = {
+      enabled: Boolean(config.reportFlowConfig?.enabled),
+      flowId: config.reportFlowConfig?.flowId || '',
+      flowMode: config.reportFlowConfig?.flowMode === 'published' ? 'published' : 'draft',
+      privateKey,
+      publicKey,
+      keyRegisteredAt,
+    };
+    config.updatedBy = user._id;
+    await config.save();
+
+    const redis = getRedisClient();
+    if (redis && isRedisConnected() && config.phoneNumberId) {
+      void redis.del(`wa_tenant:${config.phoneNumberId}`).catch(() => {});
+    }
+
+    return res.json({
+      success: true,
+      message: 'WhatsApp Flow encryption key generated and registered with Meta',
+      data: {
+        publicKey,
+        keyRegisteredAt,
+      },
+    });
+  } catch (error: any) {
+    const metaErr = error?.response?.data?.error?.message || error?.message || 'Failed to register Flow encryption key';
+    console.error('❌ Error registering WhatsApp Flow key:', error?.response?.data || error);
+    return res.status(500).json({
+      success: false,
+      message: metaErr,
+    });
   }
 });
 
