@@ -85,6 +85,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
     reportFlowMode: "draft" as "draft" | "published",
   });
   const [registeringFlowKey, setRegisteringFlowKey] = useState(false);
+  const [savingFlowConfig, setSavingFlowConfig] = useState(false);
   const [creatingNew, setCreatingNew] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [showToken, setShowToken] = useState(false);
@@ -304,6 +305,30 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
       toast.error(error?.response?.data?.message || `Failed to ${creatingNew ? "create" : "update"} WhatsApp configuration`);
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleSaveFlowSettings = async () => {
+    if (!config?._id) {
+      toast.error("Save the WhatsApp configuration first");
+      return;
+    }
+    try {
+      setSavingFlowConfig(true);
+      await whatsappAPI.updateConfig(config._id, {
+        reportFlowConfig: {
+          enabled: configForm.reportFlowEnabled,
+          flowId: configForm.reportFlowId.trim(),
+          flowMode: configForm.reportFlowMode,
+        },
+      });
+      toast.success("WhatsApp Flow settings saved");
+      invalidate(JSON.stringify(["whatsapp-config", companyId]));
+      await refetchConfig();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || "Failed to save Flow settings");
+    } finally {
+      setSavingFlowConfig(false);
     }
   };
 
@@ -666,9 +691,8 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
-                    disabled={!isActuallyEditing}
-                    checked={isActuallyEditing ? configForm.reportFlowEnabled : Boolean(config?.reportFlowConfig?.enabled)}
-                    onChange={(e) => setConfigForm({ ...configForm, reportFlowEnabled: e.target.checked })}
+                    checked={configForm.reportFlowEnabled}
+                    onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowEnabled: e.target.checked }))}
                     className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                   />
                   Enable Flow
@@ -680,14 +704,9 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                   <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Meta Flow ID</label>
                   <input
                     type="text"
-                    value={isActuallyEditing ? configForm.reportFlowId : (config?.reportFlowConfig?.flowId ?? "")}
-                    onChange={(e) => setConfigForm({ ...configForm, reportFlowId: e.target.value })}
-                    readOnly={!isActuallyEditing}
-                    className={`w-full p-2.5 border rounded-xl text-xs ${
-                      isActuallyEditing
-                        ? "bg-white border-indigo-200 text-slate-700"
-                        : "bg-white border-slate-200 text-slate-600"
-                    }`}
+                    value={configForm.reportFlowId}
+                    onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowId: e.target.value }))}
+                    className="w-full p-2.5 border rounded-xl text-xs bg-white border-indigo-200 text-slate-700 focus:ring-2 focus:ring-indigo-100"
                     placeholder="e.g. 1985905269460388"
                   />
                 </div>
@@ -695,10 +714,9 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                 <div className="space-y-1.5">
                   <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Mode</label>
                   <select
-                    disabled={!isActuallyEditing}
-                    value={isActuallyEditing ? configForm.reportFlowMode : (config?.reportFlowConfig?.flowMode ?? "draft")}
-                    onChange={(e) => setConfigForm({ ...configForm, reportFlowMode: e.target.value as "draft" | "published" })}
-                    className="w-full p-2.5 border rounded-xl text-xs bg-white border-slate-200 text-slate-700 disabled:bg-slate-100"
+                    value={configForm.reportFlowMode}
+                    onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowMode: e.target.value as "draft" | "published" }))}
+                    className="w-full p-2.5 border rounded-xl text-xs bg-white border-indigo-200 text-slate-700"
                   >
                     <option value="draft">Draft (Testing)</option>
                     <option value="published">Published (Live)</option>
@@ -743,21 +761,31 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                       </>
                     )}
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={registeringFlowKey}
-                    onClick={handleRegisterFlowKey}
-                    className="gap-1.5"
-                  >
-                    <Key className="w-3.5 h-3.5" />
-                    {registeringFlowKey
-                      ? "Registering..."
-                      : config?.reportFlowConfig?.keyRegisteredAt
-                      ? "Re-register Key with Meta"
-                      : "Generate & Register Key with Meta"}
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingFlowConfig}
+                      onClick={handleSaveFlowSettings}
+                    >
+                      {savingFlowConfig ? "Saving..." : "Save Flow Settings"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={registeringFlowKey}
+                      onClick={handleRegisterFlowKey}
+                      className="gap-1.5"
+                    >
+                      <Key className="w-3.5 h-3.5" />
+                      {registeringFlowKey
+                        ? "Registering..."
+                        : config?.reportFlowConfig?.keyRegisteredAt
+                        ? "Re-register Key with Meta"
+                        : "Generate & Register Key with Meta"}
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
