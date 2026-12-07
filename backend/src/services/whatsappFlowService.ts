@@ -200,10 +200,19 @@ function parseFlowToken(flowToken?: string): { portalKey: ExternalPortalKey; pho
 }
 
 function toDropdownItems(items: Array<{ id: string; title: string }>, maxLen = 30) {
-  return items.slice(0, 200).map((item) => ({
-    id: String(item.id),
-    title: String(item.title || item.id).trim().slice(0, maxLen) || String(item.id),
-  }));
+  const seen = new Set<string>();
+  const result: Array<{ id: string; title: string }> = [];
+  for (const item of items) {
+    const id = String(item.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    result.push({
+      id,
+      title: String(item.title || id).trim().slice(0, maxLen) || id,
+    });
+    if (result.length >= 200) break;
+  }
+  return result;
 }
 
 function withAllOption(options: ExternalFilterOption[], allLabel: string) {

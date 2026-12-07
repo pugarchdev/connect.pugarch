@@ -1142,19 +1142,11 @@ export async function sendWhatsAppFlow(
   const composedMessage = applyComplianceFooter(params.bodyText, options?.includeComplianceFooter);
   const normalizedTo = normalizePhoneNumber(to);
 
-  const flowActionParams = params.initialScreen
-    ? {
-        flow_action: 'navigate',
-        flow_action_payload: {
-          screen: params.initialScreen.screen,
-          data: params.initialScreen.data,
-        },
-      }
-    : {
-        flow_action: 'data_exchange',
-      };
+  // Meta only allows `navigate` directly to the Flow's entry screen (`SELECT_CONTEXT`).
+  // Single-company roles (`SELECT_FILTERS`) must use `data_exchange` (`INIT`), which is pre-warmed in L1/Redis.
+  const canUseNavigate = params.initialScreen?.screen === 'SELECT_CONTEXT';
 
-  const payload = {
+  const buildFlowPayload = (useNavigate: boolean) => ({
     messaging_product: 'whatsapp',
     to: normalizedTo,
     type: 'interactive',
@@ -1171,15 +1163,34 @@ export async function sendWhatsAppFlow(
           flow_token: params.flowToken,
           flow_id: params.flowId,
           flow_cta: safeText(params.flowCta, 20),
-          ...flowActionParams,
+          ...(useNavigate && params.initialScreen
+            ? {
+                flow_action: 'navigate',
+                flow_action_payload: {
+                  screen: params.initialScreen.screen,
+                  data: params.initialScreen.data,
+                },
+              }
+            : {
+                flow_action: 'data_exchange',
+              }),
           ...(params.mode === 'draft' ? { mode: 'draft' } : {}),
         },
       },
     },
-  };
+  });
 
   try {
-    const response = await whatsappHttpClient.post(url, payload, { headers });
+    let response;
+    try {
+      response = await whatsappHttpClient.post(url, buildFlowPayload(canUseNavigate), { headers });
+    } catch (navErr: any) {
+      if (canUseNavigate) {
+        response = await whatsappHttpClient.post(url, buildFlowPayload(false), { headers });
+      } else {
+        throw navErr;
+      }
+    }
     console.log(`✅ [WhatsApp API] Flow (${params.flowId}) sent to ${to} (${company.name})`);
     logOutgoingMessage(company, to, composedMessage, 'flow');
     return {
