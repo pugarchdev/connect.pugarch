@@ -236,7 +236,7 @@ async function buildFilterScreenData(params: {
 }) {
   const { portalKey, phone, comp, report, selectedZoneId, selectedWashroomId, showReportPicker } = params;
   const roleUpper = String(comp.role || '').toUpperCase();
-  const isCleaner = roleUpper === 'CLEANER';
+  const isCleaner = roleUpper.includes('CLEANER');
   const extraFilters = Array.isArray(report?.extraFilters) ? report!.extraFilters : [];
   const hasFilterDefs = extraFilters.length > 0;
 

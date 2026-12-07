@@ -384,22 +384,26 @@ export async function handleExternalReportGreetingExtension(
 
     const flowCfg = (company as any)?.whatsappConfig?.reportFlowConfig;
     if (flowCfg?.enabled && flowCfg?.flowId) {
-      const initialScreen = await buildInitialFlowScreen(p.portalKey, from, p);
-      await sendWhatsAppFlow(
-        company,
-        from,
-        {
-          headerText: p.portalLabel,
-          bodyText: msg,
-          flowId: flowCfg.flowId,
-          flowCta: 'Download Report',
-          flowToken: `${p.portalKey}:${from}`,
-          mode: flowCfg.flowMode === 'published' ? 'published' : 'draft',
-          initialScreen,
-        },
-        { includeComplianceFooter: false }
-      );
-      return true;
+      try {
+        const initialScreen = await buildInitialFlowScreen(p.portalKey, from, p);
+        await sendWhatsAppFlow(
+          company,
+          from,
+          {
+            headerText: p.portalLabel,
+            bodyText: msg,
+            flowId: flowCfg.flowId,
+            flowCta: 'Download Report',
+            flowToken: `${p.portalKey}:${from}`,
+            mode: flowCfg.flowMode === 'published' ? 'published' : 'draft',
+            initialScreen,
+          },
+          { includeComplianceFooter: false }
+        );
+        return true;
+      } catch (flowErr: any) {
+        console.error('⚠️ sendWhatsAppFlow failed, falling back to standard buttons:', flowErr?.message || flowErr);
+      }
     }
 
     await sendWhatsAppButtons(
@@ -491,8 +495,9 @@ export async function handleExternalReportInteraction(
       if (!val) return undefined;
       const str = String(val).trim();
       if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-      const ms = Number(str);
-      if (Number.isFinite(ms) && ms > 1000000000) {
+      const num = Number(str);
+      if (Number.isFinite(num) && num > 1000000000) {
+        const ms = num < 1e12 ? num * 1000 : num;
         return formatIsoDate(new Date(ms));
       }
       return undefined;
@@ -529,7 +534,14 @@ export async function handleExternalReportInteraction(
     };
     await updateSession(session);
 
-    const format = String(payload.file_format || 'pdf').toLowerCase() === 'xlsx' ? 'xlsx' : 'pdf';
+    const requestedFormat = String(payload.file_format || 'pdf').toLowerCase() === 'xlsx' ? 'xlsx' : 'pdf';
+    const allowedFormats = Array.isArray(report.formats)
+      ? report.formats.map((f) => String(f).toLowerCase())
+      : [];
+    const format =
+      allowedFormats.length === 0 || allowedFormats.includes(requestedFormat)
+        ? requestedFormat
+        : (report.defaultFormat?.toLowerCase() || allowedFormats[0] || 'pdf');
     const flow = await ensurePugarchExternalReportFlow(company);
     await generateAndDeliverReport(
       company,
@@ -820,28 +832,32 @@ export async function handleExternalReportInteraction(
     let portal = portals.find((p) => p.portalKey === portalKey);
     const flowCfg = (company as any)?.whatsappConfig?.reportFlowConfig;
     if (flowCfg?.enabled && flowCfg?.flowId) {
-      if (!portal) {
-        portal = await lookupExternalUserContext(portalKey, from);
+      try {
+        if (!portal) {
+          portal = await lookupExternalUserContext(portalKey, from);
+        }
+        if (portal?.found) {
+          primeFlowContextCache(portalKey, from, portal);
+        }
+        const initialScreen = portal?.found ? await buildInitialFlowScreen(portalKey, from, portal) : undefined;
+        await sendWhatsAppFlow(
+          company,
+          from,
+          {
+            headerText: portalKey === 'fsm' ? 'FSM Reports' : 'Saafai Reports',
+            bodyText: 'Tap below to configure filters and download your report.',
+            flowId: flowCfg.flowId,
+            flowCta: 'Download Report',
+            flowToken: `${portalKey}:${from}`,
+            mode: flowCfg.flowMode === 'published' ? 'published' : 'draft',
+            initialScreen,
+          },
+          { includeComplianceFooter: false }
+        );
+        return true;
+      } catch (flowErr: any) {
+        console.error('⚠️ sendWhatsAppFlow failed on portal selection, falling back to list:', flowErr?.message || flowErr);
       }
-      if (portal?.found) {
-        primeFlowContextCache(portalKey, from, portal);
-      }
-      const initialScreen = portal?.found ? await buildInitialFlowScreen(portalKey, from, portal) : undefined;
-      await sendWhatsAppFlow(
-        company,
-        from,
-        {
-          headerText: portalKey === 'fsm' ? 'FSM Reports' : 'Saafai Reports',
-          bodyText: 'Tap below to configure filters and download your report.',
-          flowId: flowCfg.flowId,
-          flowCta: 'Download Report',
-          flowToken: `${portalKey}:${from}`,
-          mode: flowCfg.flowMode === 'published' ? 'published' : 'draft',
-          initialScreen,
-        },
-        { includeComplianceFooter: false }
-      );
-      return true;
     }
     if (!portal) {
       const refreshed = await lookupAllPugarchPortalsForPhone(from);
