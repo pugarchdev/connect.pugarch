@@ -21,6 +21,7 @@ const FALLBACK_TTL = 24 * 60 * 60 * 1000; // 24 hours in milliseconds for in-mem
 
 // In-memory fallback if Redis is not available
 const memorySessions: Map<string, { session: UserSession; expiresAt: number }> = new Map();
+const companyObjectIdCache: Map<string, mongoose.Types.ObjectId> = new Map();
 
 /**
  * Get session key for Redis/MongoDB
@@ -122,22 +123,97 @@ async function getCompanyObjectId(companyId: string): Promise<mongoose.Types.Obj
     if (mongoose.Types.ObjectId.isValid(companyId) && companyId.length === 24) {
       return new mongoose.Types.ObjectId(companyId);
     }
-    
-    // Otherwise, look up by companyId string field
-    const company = await Company.findOne({ companyId });
-    if (company) {
-      return company._id as mongoose.Types.ObjectId;
+
+    const cached = companyObjectIdCache.get(companyId);
+    if (cached) {
+      return cached;
     }
-    
+
+    // Otherwise, look up by companyId string field
+    const company = await Company.findOne({ companyId }).select('_id').lean();
+    if (company?._id) {
+      const oid = company._id as mongoose.Types.ObjectId;
+      companyObjectIdCache.set(companyId, oid);
+      return oid;
+    }
+
     // If not found, try as _id directly (in case it's already an ObjectId string)
     if (mongoose.Types.ObjectId.isValid(companyId)) {
       return new mongoose.Types.ObjectId(companyId);
     }
-    
+
     return null;
   } catch (error) {
     console.error('❌ Error converting companyId to ObjectId:', error);
     return null;
+  }
+}
+
+async function persistNewSessionToMongo(phoneNumber: string, companyId: string): Promise<void> {
+  try {
+    const companyObjectId = await getCompanyObjectId(companyId);
+    if (companyObjectId) {
+      await WhatsAppSession.findOneAndUpdate(
+        { phoneNumber, companyId: companyObjectId },
+        {
+          phoneNumber,
+          companyId: companyObjectId,
+          currentStep: 'start',
+          sessionData: {},
+          language: 'en',
+          isActive: true,
+          hasConsent: null,
+          lastMessageAt: new Date(),
+          expiresAt: new Date(Date.now() + SESSION_TTL * 1000)
+        },
+        { upsert: true, new: true }
+      );
+    } else {
+      console.warn(`⚠️ Could not find Company with companyId: ${companyId}, skipping MongoDB save`);
+    }
+  } catch (error) {
+    console.error('❌ Error saving session to MongoDB:', error);
+  }
+}
+
+async function persistSessionUpdateToMongo(session: UserSession): Promise<void> {
+  try {
+    const companyObjectId = await getCompanyObjectId(session.companyId);
+    if (companyObjectId) {
+      await WhatsAppSession.findOneAndUpdate(
+        { phoneNumber: session.phoneNumber, companyId: companyObjectId },
+        {
+          currentStep: session.step,
+          sessionData: session.data,
+          language: session.language,
+          lastMessageAt: session.lastActivity,
+          expiresAt: new Date(Date.now() + SESSION_TTL * 1000),
+          isActive: true,
+          hasConsent: session.hasConsent
+        },
+        { upsert: true, new: true }
+      );
+    } else {
+      console.warn(`⚠️ Could not find Company with companyId: ${session.companyId}, skipping MongoDB update`);
+    }
+  } catch (error) {
+    console.error('❌ Error updating session in MongoDB:', error);
+  }
+}
+
+async function markSessionInactiveInMongo(phoneNumber: string, companyId: string): Promise<void> {
+  try {
+    const companyObjectId = await getCompanyObjectId(companyId);
+    if (companyObjectId) {
+      await WhatsAppSession.findOneAndUpdate(
+        { phoneNumber, companyId: companyObjectId },
+        { isActive: false }
+      );
+    } else {
+      console.warn(`⚠️ Could not find Company with companyId: ${companyId}, skipping MongoDB delete`);
+    }
+  } catch (error) {
+    console.error('❌ Error deleting session from MongoDB:', error);
   }
 }
 
@@ -209,7 +285,7 @@ export async function getSession(phoneNumber: string, companyId: string): Promis
 
       if (dbSession) {
         // Get the companyId string back from the Company document
-        const company = await Company.findById(companyObjectId);
+        const company = await Company.findById(companyObjectId).select('companyId').lean();
         const sessionData = dbSession.sessionData;
         const session: UserSession = {
           companyId: company?.companyId || companyId,
@@ -256,38 +332,21 @@ export async function getSession(phoneNumber: string, companyId: string): Promis
   };
 
   // Save to Redis
+  let redisSaved = false;
   if (redis && isRedisConnected()) {
     try {
       await redis.setex(sessionKey, SESSION_TTL, JSON.stringify(newSession));
+      redisSaved = true;
     } catch (error) {
       console.error('❌ Error saving session to Redis:', error);
     }
   }
 
-  // Save to MongoDB
-  try {
-    const companyObjectId = await getCompanyObjectId(companyId);
-    if (companyObjectId) {
-      await WhatsAppSession.findOneAndUpdate(
-        { phoneNumber, companyId: companyObjectId },
-        {
-          phoneNumber,
-          companyId: companyObjectId,
-          currentStep: 'start',
-          sessionData: {},
-          language: 'en',
-          isActive: true,
-          hasConsent: null,
-          lastMessageAt: new Date(),
-          expiresAt: new Date(Date.now() + SESSION_TTL * 1000)
-        },
-        { upsert: true, new: true }
-      );
-    } else {
-      console.warn(`⚠️ Could not find Company with companyId: ${companyId}, skipping MongoDB save`);
-    }
-  } catch (error) {
-    console.error('❌ Error saving session to MongoDB:', error);
+  // Save to MongoDB (async non-blocking when Redis succeeded and not on Vercel)
+  if (!process.env.VERCEL && redisSaved) {
+    void persistNewSessionToMongo(phoneNumber, companyId);
+  } else {
+    await persistNewSessionToMongo(phoneNumber, companyId);
   }
 
   // Save to memory fallback
@@ -315,36 +374,21 @@ export async function updateSession(session: UserSession): Promise<void> {
     const redis = getRedisClient();
 
     // Update Redis
+    let redisSaved = false;
     if (redis && isRedisConnected()) {
       try {
         await redis.setex(sessionKey, SESSION_TTL, JSON.stringify(session));
+        redisSaved = true;
       } catch (error) {
         console.error('❌ Error updating session in Redis:', error);
       }
     }
 
-    // Update MongoDB
-    try {
-      const companyObjectId = await getCompanyObjectId(session.companyId);
-      if (companyObjectId) {
-        await WhatsAppSession.findOneAndUpdate(
-          { phoneNumber: session.phoneNumber, companyId: companyObjectId },
-          {
-            currentStep: session.step,
-            sessionData: session.data,
-            language: session.language,
-            lastMessageAt: session.lastActivity,
-            expiresAt: new Date(Date.now() + SESSION_TTL * 1000),
-            isActive: true,
-            hasConsent: session.hasConsent
-          },
-          { upsert: true, new: true }
-        );
-      } else {
-        console.warn(`⚠️ Could not find Company with companyId: ${session.companyId}, skipping MongoDB update`);
-      }
-    } catch (error) {
-      console.error('❌ Error updating session in MongoDB:', error);
+    // Update MongoDB (async non-blocking when Redis succeeded and not on Vercel)
+    if (!process.env.VERCEL && redisSaved) {
+      void persistSessionUpdateToMongo(session);
+    } else {
+      await persistSessionUpdateToMongo(session);
     }
 
     // Update memory fallback
@@ -373,27 +417,21 @@ export async function clearSession(phoneNumber: string, companyId: string): Prom
     const redis = getRedisClient();
 
     // Delete from Redis
+    let redisDeleted = false;
     if (redis && isRedisConnected()) {
       try {
         await redis.del(sessionKey);
+        redisDeleted = true;
       } catch (error) {
         console.error('❌ Error deleting session from Redis:', error);
       }
     }
 
-    // Delete from MongoDB
-    try {
-      const companyObjectId = await getCompanyObjectId(companyId);
-      if (companyObjectId) {
-        await WhatsAppSession.findOneAndUpdate(
-          { phoneNumber, companyId: companyObjectId },
-          { isActive: false }
-        );
-      } else {
-        console.warn(`⚠️ Could not find Company with companyId: ${companyId}, skipping MongoDB delete`);
-      }
-    } catch (error) {
-      console.error('❌ Error deleting session from MongoDB:', error);
+    // Delete from MongoDB (async non-blocking when Redis succeeded and not on Vercel)
+    if (!process.env.VERCEL && redisDeleted) {
+      void markSessionInactiveInMongo(phoneNumber, companyId);
+    } else {
+      await markSessionInactiveInMongo(phoneNumber, companyId);
     }
 
     // Delete from memory

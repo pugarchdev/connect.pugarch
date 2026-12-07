@@ -91,7 +91,7 @@ images:
 
 # Customizable substitution variables with production-ready defaults
 substitutions:
-  _REGION: 'asia-southeast1'
+  _REGION: 'asia-south1'
   _REPOSITORY: 'pugarch-repo'
   _SERVICE_NAME: 'connect-pugarch'
   _IMAGE_NAME: 'connect-pugarch'

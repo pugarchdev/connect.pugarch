@@ -10,9 +10,9 @@ import User from "../models/User";
 import CitizenProfile from "../models/CitizenProfile";
 import CompanyWhatsAppTemplate from "../models/CompanyWhatsAppTemplate";
 import {
-  sendWhatsAppMessage,
-  sendWhatsAppButtons,
-  sendWhatsAppList,
+  sendWhatsAppMessage as sendWhatsAppMessageBase,
+  sendWhatsAppButtons as sendWhatsAppButtonsBase,
+  sendWhatsAppList as sendWhatsAppListBase,
 } from "./whatsappService";
 import {
   UserSession,
@@ -23,7 +23,6 @@ import {
 } from "./sessionService";
 import { uploadWhatsAppMediaToGCS } from "./gcsService";
 import { ActionService } from "./actionService";
-import { checkDailyLimit } from "./grievanceRateLimitService";
 import { findDepartmentByCategory } from "./departmentMapper";
 import { FlowCacheService } from "./flowCacheService";
 import {
@@ -31,6 +30,7 @@ import {
   handleExternalReportGreetingExtension,
   handleExternalReportInteraction,
 } from "./whatsappExternalReportFlow";
+import { isPugarchCompany } from "./externalReportService";
 import {
   GrievanceStatus,
   AppointmentStatus,
@@ -64,6 +64,46 @@ export interface ChatbotMessage {
     address?: string;
   };
   messageTimestamp?: number;
+  resolvedCompany?: any;
+}
+
+function sendWhatsAppMessage(
+  company: any,
+  to: string,
+  message: string,
+  options?: Parameters<typeof sendWhatsAppMessageBase>[3],
+) {
+  return sendWhatsAppMessageBase(company, to, message, {
+    ...options,
+    skipComplianceLookup: true,
+  });
+}
+
+function sendWhatsAppButtons(
+  company: any,
+  to: string,
+  message: string,
+  buttons: Parameters<typeof sendWhatsAppButtonsBase>[3],
+  options?: Parameters<typeof sendWhatsAppButtonsBase>[4],
+) {
+  return sendWhatsAppButtonsBase(company, to, message, buttons, {
+    ...options,
+    skipComplianceLookup: true,
+  });
+}
+
+function sendWhatsAppList(
+  company: any,
+  to: string,
+  message: string,
+  buttonText: string,
+  sections: Parameters<typeof sendWhatsAppListBase>[4],
+  options?: Parameters<typeof sendWhatsAppListBase>[5],
+) {
+  return sendWhatsAppListBase(company, to, message, buttonText, sections, {
+    ...options,
+    skipComplianceLookup: true,
+  });
 }
 
 /**
@@ -595,7 +635,6 @@ export class DynamicFlowEngine {
           // Start node should not send any message, just advance to next step
           console.log(`⏭️ Start node detected, skipping to next step`);
           this.session.data.currentStepId = step.stepId;
-          await updateSession(this.session);
           await this.runNextStepIfDifferent(step.nextStepId, step.stepId);
           break;
 
@@ -691,7 +730,6 @@ export class DynamicFlowEngine {
         console.error(`❌ Failed to send error message:`, sendError);
         // Last resort: try to send a simple text message
         try {
-          const { sendWhatsAppMessage } = await import("./whatsappService");
           await sendWhatsAppMessage(
             this.company,
             this.userPhone,
@@ -3355,6 +3393,8 @@ export class DynamicFlowEngine {
   }
 }
 
+const flowCompanyObjectIdCache = new Map<string, mongoose.Types.ObjectId>();
+
 /**
  * Find and load flow for a company based on trigger
  */
@@ -3374,34 +3414,47 @@ export async function loadFlowForTrigger(
       ) {
         companyObjectId = new mongoose.Types.ObjectId(companyId);
       } else {
-        // It's likely a custom companyId string like 'CMP000006'
-        const Company = (await import("../models/Company")).default;
-        const companyDoc = await Company.findOne({ companyId }).lean();
-        if (companyDoc) {
-          companyObjectId = companyDoc._id as mongoose.Types.ObjectId;
+        const cachedObjectId = flowCompanyObjectIdCache.get(companyId);
+        if (cachedObjectId) {
+          companyObjectId = cachedObjectId;
         } else {
-          console.error(
-            `❌ Could not resolve companyId string "${companyId}" to an ObjectId`,
-          );
-          return null;
+          // It's likely a custom companyId string like 'CMP000006'
+          const Company = (await import("../models/Company")).default;
+          const companyDoc = await Company.findOne({ companyId }).select("_id").lean();
+          if (companyDoc?._id) {
+            companyObjectId = companyDoc._id as mongoose.Types.ObjectId;
+            flowCompanyObjectIdCache.set(companyId, companyObjectId);
+          } else {
+            console.error(
+              `❌ Could not resolve companyId string "${companyId}" to an ObjectId`,
+            );
+            return null;
+          }
         }
       }
     } else {
       companyObjectId = companyId;
     }
 
+    // --- 1. Check Flow Cache First (before querying CompanyWhatsAppConfig) ---
+    const cachedFlow = await FlowCacheService.getCachedFlow(companyObjectId.toString(), trigger);
+    if (cachedFlow && (!flowType || cachedFlow.flowType === flowType)) {
+      console.log(`🚀 Using cached flow for trigger "${trigger}"`);
+      return cachedFlow;
+    }
+
     console.log(
       `🔍 Searching for flow with trigger "${trigger}" for company: ${companyObjectId}`,
     );
 
-    // First, check if there's an active WhatsApp config with assigned flows
+    // Check if there's an active WhatsApp config with assigned flows
     const CompanyWhatsAppConfig = (
       await import("../models/CompanyWhatsAppConfig")
     ).default;
     const whatsappConfig = await CompanyWhatsAppConfig.findOne({
       companyId: companyObjectId,
       isActive: true,
-    });
+    }).lean();
 
     let assignedFlowIds: mongoose.Types.ObjectId[] = [];
     if (
@@ -3437,13 +3490,6 @@ export async function loadFlowForTrigger(
     }
 
     console.log(`🔍 Flow query:`, JSON.stringify(query, null, 2));
-
-    // --- 1. Check Redis Cache First ---
-    const cachedFlow = await FlowCacheService.getCachedFlow(companyObjectId.toString(), trigger);
-    if (cachedFlow) {
-      console.log(`🚀 Using cached flow for trigger "${trigger}"`);
-      return cachedFlow;
-    }
 
     let flow = await ChatbotFlow.findOne(query).sort({
       "triggers.priority": -1,
@@ -3529,7 +3575,7 @@ export async function processWhatsAppMessage(
 
   // ── 1. Find Company & Load Session in Parallel ───────────────────────────
   const [company, session] = await Promise.all([
-    findCompany(companyId),
+    message.resolvedCompany ? Promise.resolve(message.resolvedCompany) : findCompany(companyId),
     getSession(from, companyId)
   ]);
 
@@ -3538,11 +3584,22 @@ export async function processWhatsAppMessage(
     return;
   }
 
+  // ── 3. Handle greeting → always restart the flow ─────────────────────────
+  // Also treat 'menu' and 'restart' as greetings when there's NO active session
+  // (if session is active, handleFlowCommand inside continueFlow handles them dynamically)
+  const isGreeting = isGreetingTrigger(userInput);
+  const isNoSessionCommand = !session.data?.flowId && (userInput === 'menu' || userInput === 'restart' || userInput === 'start again');
+  const isStaleMessage = isStaleInboundMessage(incomingMessageTimestamp);
+  const isGreetingTurn = !buttonId && (isGreeting || isNoSessionCommand) && !isStaleMessage;
 
   // ✅ Log User Consent (Incoming message = Implicit Opt-in)
+  let consentJustGranted = false;
   if (session.hasConsent !== true) {
     session.hasConsent = true;
-    await updateSession(session);
+    consentJustGranted = true;
+    if (!isGreetingTurn) {
+      await updateSession(session);
+    }
     
     void createAuditLog({
       action: AuditAction.CONSENT_CHANGE,
@@ -3560,13 +3617,6 @@ export async function processWhatsAppMessage(
     console.log(`✅ User ${from} opted-in/resubscribed via message initiation`);
   }
 
-  // ── 3. Handle greeting → always restart the flow ─────────────────────────
-  // Also treat 'menu' and 'restart' as greetings when there's NO active session
-  // (if session is active, handleFlowCommand inside continueFlow handles them dynamically)
-  const isGreeting = isGreetingTrigger(userInput);
-  const isNoSessionCommand = !session.data?.flowId && (userInput === 'menu' || userInput === 'restart' || userInput === 'start again');
-  const isStaleMessage = isStaleInboundMessage(incomingMessageTimestamp);
-
   if (isStaleMessage && !session.data?.flowId) {
     console.log(`⏭️ Ignoring stale inbound message from ${from} (timestamp=${incomingMessageTimestamp}) to avoid delayed auto-restart`);
     return;
@@ -3577,7 +3627,7 @@ export async function processWhatsAppMessage(
       console.log(`⏭️ Ignoring stale greeting from ${from} to prevent unintended flow restart`);
       return;
     }
-    await handleGreeting(from, companyId, 'hi', company, message, session);
+    await handleGreeting(from, companyId, 'hi', company, message, session, consentJustGranted);
     return;
   }
 
@@ -3689,27 +3739,18 @@ async function handleGreeting(
   company: any,
   message: ChatbotMessage,
   session: UserSession,
+  consentJustGranted = false,
 ): Promise<void> {
   console.log(`🔄 Greeting received: "${trigger}" → restarting flow`);
-  // Parallelize daily limit check and flow lookup
-  const [dailyLimit, flow] = await Promise.all([
-    checkDailyLimit({
-      companyId: company._id,
-      phone_number: from,
-    }),
-    loadFlowForTrigger(companyId, trigger)
-  ]);
-
-  if (!dailyLimit.allowed) {
-    console.warn(`⚠️ Blocking flow start due to daily grievance limit for ${from}`);
-    await sendWhatsAppMessage(company, from, getSubmissionLimitReachedMessage());
-    return;
-  }
+  const flow = await loadFlowForTrigger(companyId, trigger);
 
   const activeFlow =
     flow && flow.isActive ? flow : await loadFlowForTrigger(companyId, "hi");
 
   if (!activeFlow || !activeFlow.isActive) {
+    if (consentJustGranted) {
+      await updateSession(session);
+    }
     await sendWhatsAppMessage(
       company,
       from,
@@ -3734,9 +3775,18 @@ async function handleGreeting(
   }
 
   const effectiveTrigger = flow && flow.isActive ? trigger : "hi";
-  await executeFlowFromStart(from, companyId, activeFlow, company, effectiveTrigger);
-  const latestSession = await getSession(from, companyId);
-  await handleExternalReportGreetingExtension(company, from, latestSession);
+  await executeFlowFromStart(
+    from,
+    companyId,
+    activeFlow,
+    company,
+    effectiveTrigger,
+    session,
+    consentJustGranted,
+  );
+  if (isPugarchCompany(company)) {
+    await handleExternalReportGreetingExtension(company, from, session);
+  }
 }
 
 /**
@@ -4109,18 +4159,40 @@ async function executeFlowFromStart(
   flow: any,
   company: any,
   trigger: string,
+  existingSession?: UserSession,
+  forcePersistIfUnchanged = false,
 ): Promise<void> {
   let startStepId = getStartStepForTrigger(flow, trigger) || flow.startStepId;
   const startStep = flow.steps.find((s: any) => s.stepId === startStepId);
   if (!startStep) startStepId = flow.startStepId;
 
-  await clearSession(from, companyId);
-  const session = await getSession(from, companyId);
-  session.data = { flowId: flow.flowId };
-  await updateSession(session);
+  let session: UserSession;
+  if (existingSession) {
+    session = existingSession;
+    session.step = "start";
+    session.data = { flowId: flow.flowId };
+    session.pendingAction = undefined;
+  } else {
+    await clearSession(from, companyId);
+    session = await getSession(from, companyId);
+    session.data = { flowId: flow.flowId };
+  }
 
   const engine = new DynamicFlowEngine(flow, session, company, from);
   await engine.executeStep(startStepId);
+
+  const hasInteractiveState = Boolean(
+    session.data.buttonMapping ||
+    session.data.listMapping ||
+    session.data.awaitingInput ||
+    session.data.awaitingMedia,
+  );
+  if (
+    session.data.currentStepId === startStepId ||
+    (forcePersistIfUnchanged && !hasInteractiveState)
+  ) {
+    await updateSession(session);
+  }
 }
 
 /**

@@ -73,7 +73,7 @@ app.use(databaseSafetyContextMiddleware);
 // Custom logging middleware to see ALL traffic
 app.use((req, res, next) => {
   logger.info(`🌐 Incoming Request: ${req.method} ${req.url}`);
-  if (req.method === 'POST') {
+  if (req.method === 'POST' && process.env.DEBUG_HTTP_HEADERS === 'true') {
     logger.info(`📦 Headers: ${JSON.stringify(req.headers)}`);
   }
   next();

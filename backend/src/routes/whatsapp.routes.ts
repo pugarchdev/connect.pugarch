@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import mongoose from 'mongoose';
 import { requireDatabaseConnection } from '../middleware/dbConnection';
 import { processWhatsAppMessage } from '../services/dynamicFlowEngine';
 import { getRedisClient, isRedisConnected } from '../config/redis';
@@ -15,18 +16,133 @@ import ProcessedWhatsAppMessage from '../models/ProcessedWhatsAppMessage';
 
 const router = express.Router();
 type WebhookRequest = Request & { rawBody?: Buffer };
+type CachedWebhookConfig = {
+  companyId: any;
+  phoneNumberId: string;
+  businessAccountId?: string;
+  accessToken?: string;
+  verifyToken?: string;
+  webhookSecret?: string;
+  appSecret?: string;
+  rateLimits?: any;
+};
+type CachedWebhookTenant = {
+  config: CachedWebhookConfig;
+  company: any;
+};
 type VerifiedWebhookContext = {
   phoneNumberId: string;
   webhookSecret: string;
-  config: {
-    companyId: any;
-    phoneNumberId: string;
-    businessAccountId?: string;
-    accessToken?: string;
-    verifyToken?: string;
-    rateLimits?: any;
-  };
+  config: CachedWebhookConfig;
+  company: any;
 };
+
+const TENANT_CACHE_TTL_MS = 60 * 1000; // 60 seconds in memory
+const TENANT_REDIS_TTL_S = 60; // 60 seconds in Redis
+const TENANT_CACHE_MAX_SIZE = 500;
+const tenantL1Cache = new Map<string, { data: CachedWebhookTenant; expiresAt: number }>();
+
+function rehydrateTenantIds(tenant: CachedWebhookTenant): CachedWebhookTenant {
+  if (tenant?.company?._id && typeof tenant.company._id === 'string' && mongoose.Types.ObjectId.isValid(tenant.company._id)) {
+    tenant.company._id = new mongoose.Types.ObjectId(tenant.company._id);
+  }
+  if (tenant?.config?.companyId && typeof tenant.config.companyId === 'string' && mongoose.Types.ObjectId.isValid(tenant.config.companyId)) {
+    tenant.config.companyId = new mongoose.Types.ObjectId(tenant.config.companyId);
+  }
+  return tenant;
+}
+
+function setL1Tenant(phoneNumberId: string, data: CachedWebhookTenant): void {
+  const now = Date.now();
+  if (tenantL1Cache.size >= TENANT_CACHE_MAX_SIZE && !tenantL1Cache.has(phoneNumberId)) {
+    for (const [k, entry] of tenantL1Cache.entries()) {
+      if (entry.expiresAt <= now) {
+        tenantL1Cache.delete(k);
+      }
+    }
+    if (tenantL1Cache.size >= TENANT_CACHE_MAX_SIZE) {
+      const oldestKey = tenantL1Cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        tenantL1Cache.delete(oldestKey);
+      }
+    }
+  }
+  tenantL1Cache.set(phoneNumberId, { data, expiresAt: now + TENANT_CACHE_TTL_MS });
+}
+
+async function getCachedWebhookTenant(phoneNumberId: string): Promise<CachedWebhookTenant | null> {
+  if (!phoneNumberId) return null;
+
+  const l1Entry = tenantL1Cache.get(phoneNumberId);
+  if (l1Entry) {
+    if (l1Entry.expiresAt > Date.now()) {
+      return l1Entry.data;
+    }
+    tenantL1Cache.delete(phoneNumberId);
+  }
+
+  const redis = getRedisClient();
+  const redisKey = `wa_tenant:${phoneNumberId}`;
+  if (redis && isRedisConnected()) {
+    try {
+      const cached = await redis.get(redisKey);
+      if (cached) {
+        const parsed = rehydrateTenantIds(JSON.parse(cached) as CachedWebhookTenant);
+        setL1Tenant(phoneNumberId, parsed);
+        return parsed;
+      }
+    } catch (error) {
+      logger.error('❌ Error reading tenant from Redis cache:', error);
+    }
+  }
+
+  const configDoc = await CompanyWhatsAppConfig.findOne({
+    phoneNumberId,
+    isActive: true
+  })
+    .select('appSecret webhookSecret companyId phoneNumberId businessAccountId accessToken verifyToken rateLimits')
+    .lean();
+
+  if (!configDoc) {
+    return null;
+  }
+
+  const company = await Company.findById(configDoc.companyId).lean();
+  if (!company) {
+    logger.error(`❌ Company not found for config.companyId=${configDoc.companyId}`);
+    return null;
+  }
+
+  const config: CachedWebhookConfig = {
+    companyId: configDoc.companyId,
+    phoneNumberId: configDoc.phoneNumberId,
+    businessAccountId: configDoc.businessAccountId,
+    accessToken: configDoc.accessToken,
+    verifyToken: configDoc.verifyToken,
+    webhookSecret: configDoc.webhookSecret,
+    appSecret: configDoc.appSecret,
+    rateLimits: configDoc.rateLimits
+  };
+
+  (company as any).whatsappConfig = {
+    phoneNumberId: config.phoneNumberId,
+    businessAccountId: config.businessAccountId,
+    accessToken: config.accessToken,
+    verifyToken: config.verifyToken,
+    rateLimits: config.rateLimits
+  };
+
+  const tenant: CachedWebhookTenant = { config, company };
+  setL1Tenant(phoneNumberId, tenant);
+
+  if (redis && isRedisConnected()) {
+    void redis.setex(redisKey, TENANT_REDIS_TTL_S, JSON.stringify(tenant)).catch((error: any) => {
+      logger.error('❌ Error saving tenant to Redis cache:', error);
+    });
+  }
+
+  return tenant;
+}
 
 
 router.post('/send-template', requireDatabaseConnection, authenticate, async (req: Request, res: Response) => {
@@ -179,12 +295,14 @@ router.post('/', requireDatabaseConnection, async (req: Request, res: Response) 
           continue;
         }
 
-        // Resolve company early
-        const company = await getCompanyFromMetadata(metadata, verifiedWebhookContext.config);
+        // Resolve company early (uses pre-resolved company from verifyWebhookRequest when available)
+        const company = await getCompanyFromMetadata(metadata, verifiedWebhookContext.config, verifiedWebhookContext.company);
         if (!company) {
           logger.error(`❌ Could not resolve company for phoneNumberId: ${metadata?.phone_number_id}.`);
           continue;
         }
+
+        const useAsyncWebhook = !process.env.VERCEL && process.env.ASYNC_WEBHOOK_PROCESSING === 'true';
 
         for (const message of value.messages) {
           try {
@@ -205,15 +323,29 @@ router.post('/', requireDatabaseConnection, async (req: Request, res: Response) 
               continue;
             }
 
-            // Mark message as processed
-            await markMessageAsProcessed(messageId);
+            // Start marking message as processed immediately
+            const markProcessedPromise = markMessageAsProcessed(messageId);
 
             if (message.type === 'interactive') {
               logger.info(`🔘 Interactive message received from ${message.from}`);
-              await handleInteractiveMessage(message, metadata, company);
             } else {
               logger.info(`📝 ${message.type} message received from ${message.from}`);
-              await handleIncomingMessage(message, metadata, company);
+            }
+
+            if (useAsyncWebhook) {
+              // Ensure idempotency is persisted before returning 200 EVENT_RECEIVED
+              await markProcessedPromise;
+              const processPromise = message.type === 'interactive'
+                ? handleInteractiveMessage(message, metadata, company)
+                : handleIncomingMessage(message, metadata, company);
+              void processPromise.catch((msgErr: any) => {
+                logger.error(`❌ Async webhook message processing failed: ${msgErr?.message || msgErr}`, { stack: msgErr?.stack });
+              });
+            } else {
+              const processPromise = message.type === 'interactive'
+                ? handleInteractiveMessage(message, metadata, company)
+                : handleIncomingMessage(message, metadata, company);
+              await Promise.all([markProcessedPromise, processPromise]);
             }
           } catch (msgErr: any) {
             logger.error(`❌ Error processing message loop: ${msgErr.message}`, { stack: msgErr.stack });
@@ -238,45 +370,29 @@ router.post('/', requireDatabaseConnection, async (req: Request, res: Response) 
  * Finds the company based on phone number ID from metadata.
  * ✅ Source of truth: CompanyWhatsAppConfig (DB). No env fallback.
  */
-async function getCompanyFromMetadata(metadata: any, verifiedConfig?: VerifiedWebhookContext['config']): Promise<any | null> {
+async function getCompanyFromMetadata(
+  metadata: any,
+  verifiedConfig?: VerifiedWebhookContext['config'],
+  preResolvedCompany?: any
+): Promise<any | null> {
   const phoneNumberId = metadata?.phone_number_id;
-  
+
   if (!phoneNumberId) {
     console.warn('⚠️ No phone number ID in metadata. Cannot resolve company.');
     return null;
   }
-  
-  console.log(`🔍 Looking up company by phone number ID: ${phoneNumberId}`);
-  
-  const config = verifiedConfig && verifiedConfig.phoneNumberId === phoneNumberId
-    ? verifiedConfig
-    : await CompanyWhatsAppConfig.findOne({
-      phoneNumberId,
-      isActive: true
-    });
 
-  if (!config) {
-    console.error(`❌ WhatsApp config not found for phoneNumberId=${phoneNumberId}.`);
+  if (preResolvedCompany && verifiedConfig?.phoneNumberId === phoneNumberId) {
+    return preResolvedCompany;
+  }
+
+  const tenant = await getCachedWebhookTenant(phoneNumberId);
+  if (!tenant) {
+    console.error(`❌ WhatsApp config/company not found for phoneNumberId=${phoneNumberId}.`);
     return null;
   }
 
-  const company = await Company.findById(config.companyId).lean();
-  if (!company) {
-    console.error(`❌ Company not found for config.companyId=${config.companyId}`);
-    return null;
-  }
-
-  // Attach WA config to company for downstream services (sending / media download)
-  (company as any).whatsappConfig = {
-    phoneNumberId: config.phoneNumberId,
-    businessAccountId: config.businessAccountId,
-    accessToken: config.accessToken,
-    verifyToken: config.verifyToken,
-    rateLimits: config.rateLimits
-  };
-
-  console.log(`✅ Company resolved by phone number ID: ${company.name} (${company.companyId})`);
-  return company;
+  return tenant.company;
 }
 
 /**
@@ -334,29 +450,32 @@ async function handleIncomingMessage(message: any, metadata: any, resolvedCompan
       `📨 Message from ${from} → Company: ${company.name} (ID: ${company.companyId})`
     );
 
-    // 1. Update interaction timestamp immediately to open the 24h window
-    await CitizenProfile.updateOne(
-      { companyId: company._id, phone_number: from },
-      { $set: { lastUserInteractionAt: new Date(), phoneNumber: from } },
-      { upsert: true }
-    );
-
-    // 2. Update session lastMessageAt to sync window check
-    const WhatsAppSession = (await import('../models/WhatsAppSession')).default;
-    await WhatsAppSession.updateOne(
-      { phoneNumber: from, companyId: company._id },
-      { $set: { lastMessageAt: new Date() } },
-      { upsert: false }
-    );
-
-    await handleConsentCommand({
+    // Process consent commands first (handles STOP early exit & YES/START updates)
+    const isStopCommand = await handleConsentCommand({
       companyObjectId: company._id,
       from,
       messageText,
       company
     });
+    if (isStopCommand) {
+      logger.info(`⛔ STOP command processed for ${from}, skipping flow execution`);
+      return;
+    }
 
-    const citizenProfile = await CitizenProfile.findOne({ companyId: company._id, phone_number: from }).select('opt_out').lean();
+    // Parallelize CitizenProfile interaction update + opt_out read and WhatsAppSession lastMessageAt update
+    const [citizenProfile] = await Promise.all([
+      CitizenProfile.findOneAndUpdate(
+        { companyId: company._id, phone_number: from },
+        { $set: { lastUserInteractionAt: new Date(), phoneNumber: from } },
+        { upsert: true, new: true, projection: { opt_out: 1 } }
+      ).lean(),
+      WhatsAppSession.updateOne(
+        { phoneNumber: from, companyId: company._id },
+        { $set: { lastMessageAt: new Date() } },
+        { upsert: false }
+      )
+    ]);
+
     const normalizedText = (messageText || '').trim().toLowerCase();
     const isOptInCommand =
       ['start', 'resume', 'hi', 'hii', 'hello', 'hie', 'hey', 'menu', 'main menu'].includes(normalizedText) ||
@@ -369,6 +488,7 @@ async function handleIncomingMessage(message: any, metadata: any, resolvedCompan
 
     const response = await processWhatsAppMessage({
       companyId: company._id.toString(),
+      resolvedCompany: company,
       from,
       messageText,
       messageType,
@@ -398,10 +518,10 @@ async function handleConsentCommand({
   from,
   messageText,
   company
-}: ConsentCommandInput): Promise<void> {
+}: ConsentCommandInput): Promise<boolean> {
   const normalized = (messageText || '').trim().toLowerCase();
   if (!normalized) {
-    return;
+    return false;
   }
 
   const isStopCommand = normalized === 'stop' || normalized === 'unsubscribe';
@@ -412,17 +532,20 @@ async function handleConsentCommand({
   const isConsentAffirmed = normalized === 'yes' || normalized === 'i agree';
 
   if (!isStopCommand && !isStartCommand && !isConsentAffirmed) {
-    return;
+    return false;
   }
 
   if (isStopCommand) {
     // Clear chatbot session on STOP
     try {
       const { clearSession } = await import('../services/sessionService');
-      const Company = (await import('../models/Company')).default;
-      const comp = await Company.findById(companyObjectId).lean();
-      if (comp) {
-        await clearSession(from, comp.companyId);
+      let targetCompanyId = company?.companyId;
+      if (!targetCompanyId) {
+        const comp = await Company.findById(companyObjectId).select('companyId').lean();
+        targetCompanyId = comp?.companyId;
+      }
+      if (targetCompanyId) {
+        await clearSession(from, targetCompanyId);
         console.log(`🧹 Session cleared for user ${from} due to STOP command`);
       }
     } catch (err) {
@@ -505,6 +628,7 @@ async function handleConsentCommand({
   }
 
   logger.info(`✅ Consent command processed for ${from}: ${isStopCommand ? 'STOP' : isConsentAffirmed ? 'YES' : 'START'}`);
+  return isStopCommand;
 }
 
 /**
@@ -551,6 +675,7 @@ async function handleInteractiveMessage(message: any, metadata: any, resolvedCom
 
     const response = await processWhatsAppMessage({
       companyId: company._id.toString(),
+      resolvedCompany: company,
       from,
       messageText,
       messageType: 'interactive',
@@ -698,15 +823,14 @@ async function verifyWebhookRequest(req: WebhookRequest): Promise<VerifiedWebhoo
     return null;
   }
 
-  const config = await CompanyWhatsAppConfig.findOne({
-    phoneNumberId,
-    isActive: true
-  }).select('appSecret webhookSecret companyId phoneNumberId businessAccountId accessToken verifyToken rateLimits');
+  const tenant = await getCachedWebhookTenant(phoneNumberId);
 
-  if (!config) {
+  if (!tenant) {
     logger.error(`❌ Active WhatsApp config not found for phoneNumberId=${phoneNumberId}.`);
     return null;
   }
+
+  const { config, company } = tenant;
 
   // 🛡️ MULTI-SECRET FALLBACK (Robustness for Multi-tenant)
   // Meta signs payloads using the "App Secret". However, admins might save it in:
@@ -745,13 +869,7 @@ async function verifyWebhookRequest(req: WebhookRequest): Promise<VerifiedWebhoo
   return {
     phoneNumberId,
     webhookSecret: validSecret,
-    config: {
-      companyId: config.companyId,
-      phoneNumberId: config.phoneNumberId,
-      businessAccountId: config.businessAccountId,
-      accessToken: config.accessToken,
-      verifyToken: config.verifyToken,
-      rateLimits: config.rateLimits
-    }
+    config,
+    company
   };
 }

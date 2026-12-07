@@ -1,3 +1,4 @@
+import https from 'https';
 import axios from 'axios';
 import {
   WHATSAPP_LIMITS_BUTTONS,
@@ -23,6 +24,15 @@ import { sanitizeText } from '../utils/sanitize';
  * WhatsApp Business API limits are enforced here and in flow builder.
  * See config/whatsappLimits.ts for full documentation.
  */
+
+const graphHttpsAgent = new https.Agent({
+  keepAlive: true,
+  maxSockets: 50
+});
+
+const whatsappHttpClient = axios.create({
+  httpsAgent: graphHttpsAgent
+});
 
 function getWhatsAppConfig(company: any) {
   // Check if config is attached to company object (from chatbotEngine)
@@ -130,80 +140,121 @@ function incrementFallbackCounter(key: string, ttlSeconds: number): number {
   return nextCount;
 }
 
-async function incrementRateCounter(key: string, ttlSeconds: number): Promise<number> {
-  const redis = getRedisClient();
-  if (!redis || !isRedisConnected()) {
-    return incrementFallbackCounter(key, ttlSeconds);
-  }
-
-  const count = await redis.incr(key);
-  if (count === 1) {
-    await redis.expire(key, ttlSeconds);
-  }
-  return count;
-}
-
 async function enforceRateLimit(company: any, to: string): Promise<void> {
   const limits = getRateLimitConfig(company);
   const companyId = company?._id?.toString() || 'unknown_company';
   const normalizedTo = normalizePhoneNumber(to);
   const now = new Date();
 
-  const windows = [
-    { name: 'minute' as const, limit: limits.messagesPerMinute },
-    { name: 'hour' as const, limit: limits.messagesPerHour },
-    { name: 'day' as const, limit: limits.messagesPerDay }
+  const counters = [
+    {
+      key: `wa_rate:${companyId}:minute:${getWindowSuffix(now, 'minute')}`,
+      ttl: getTtlSeconds('minute'),
+      limit: limits.messagesPerMinute,
+      errorMessage: 'Rate limit exceeded for minute. Try again later.'
+    },
+    {
+      key: `wa_rate:${companyId}:hour:${getWindowSuffix(now, 'hour')}`,
+      ttl: getTtlSeconds('hour'),
+      limit: limits.messagesPerHour,
+      errorMessage: 'Rate limit exceeded for hour. Try again later.'
+    },
+    {
+      key: `wa_rate:${companyId}:day:${getWindowSuffix(now, 'day')}`,
+      ttl: getTtlSeconds('day'),
+      limit: limits.messagesPerDay,
+      errorMessage: 'Rate limit exceeded for day. Try again later.'
+    },
+    {
+      key: `wa_rate:recipient:${companyId}:${normalizedTo}:${getWindowSuffix(now, 'minute')}`,
+      ttl: getTtlSeconds('minute'),
+      limit: RECIPIENT_LIMIT_PER_MINUTE,
+      errorMessage: 'Recipient message rate limit exceeded. Try again later.'
+    }
   ];
 
-  for (const window of windows) {
-    const suffix = getWindowSuffix(now, window.name);
-    const key = `wa_rate:${companyId}:${window.name}:${suffix}`;
-    const count = await incrementRateCounter(key, getTtlSeconds(window.name));
-    if (count > window.limit) {
-      throw new Error(`Rate limit exceeded for ${window.name}. Try again later.`);
+  const redis = getRedisClient();
+  let counts: number[];
+
+  if (!redis || !isRedisConnected()) {
+    counts = counters.map((c) => incrementFallbackCounter(c.key, c.ttl));
+  } else {
+    try {
+      const pipeline = redis.pipeline();
+      for (const counter of counters) {
+        pipeline.incr(counter.key);
+      }
+      const results = await pipeline.exec();
+
+      if (!results || results.length !== counters.length) {
+        counts = counters.map((c) => incrementFallbackCounter(c.key, c.ttl));
+      } else {
+        const expireTargets: Array<{ key: string; ttl: number }> = [];
+        counts = counters.map((counter, idx) => {
+          const entry = results[idx];
+          if (!entry || entry[0]) {
+            return incrementFallbackCounter(counter.key, counter.ttl);
+          }
+          const count = Number(entry[1] ?? 0);
+          if (count === 1) {
+            expireTargets.push({ key: counter.key, ttl: counter.ttl });
+          }
+          return count;
+        });
+
+        if (expireTargets.length > 0) {
+          const expirePipeline = redis.pipeline();
+          for (const target of expireTargets) {
+            expirePipeline.expire(target.key, target.ttl);
+          }
+          void expirePipeline.exec().catch((err) => {
+            console.warn('Failed to set Redis rate-limit TTLs:', err?.message || err);
+          });
+        }
+      }
+    } catch {
+      counts = counters.map((c) => incrementFallbackCounter(c.key, c.ttl));
     }
   }
 
-  const recipientKey = `wa_rate:recipient:${companyId}:${normalizedTo}:${getWindowSuffix(now, 'minute')}`;
-  const recipientCount = await incrementRateCounter(recipientKey, getTtlSeconds('minute'));
-  if (recipientCount > RECIPIENT_LIMIT_PER_MINUTE) {
-    throw new Error('Recipient message rate limit exceeded. Try again later.');
+  for (let i = 0; i < counters.length; i++) {
+    if (counts[i] > counters[i].limit) {
+      throw new Error(counters[i].errorMessage);
+    }
   }
 }
 
-async function logOutgoingMessage(
+function logOutgoingMessage(
   company: any,
   to: string,
   message: string,
   type: string,
   templateName?: string,
   category?: string
-) {
-  try {
-    const rawCompanyId = company?._id || company?.companyId || company?.whatsappConfig?.companyId;
-    const normalizedCompanyId = rawCompanyId && typeof rawCompanyId === 'object' && rawCompanyId._id
-      ? String(rawCompanyId._id)
-      : (rawCompanyId ? String(rawCompanyId) : undefined);
-    
-    const resolvedCategory = (category || (type === 'template' ? 'UTILITY' : 'SERVICE')).toUpperCase();
+): void {
+  const rawCompanyId = company?._id || company?.companyId || company?.whatsappConfig?.companyId;
+  const normalizedCompanyId = rawCompanyId && typeof rawCompanyId === 'object' && rawCompanyId._id
+    ? String(rawCompanyId._id)
+    : (rawCompanyId ? String(rawCompanyId) : undefined);
 
-    await createAuditLog({
-      action: AuditAction.WHATSAPP_MSG,
-      resource: 'OUTGOING',
-      resourceId: to,
-      companyId: normalizedCompanyId,
-      details: {
-        to,
-        message: message.substring(0, 1000), // Cap length
-        type,
-        category: resolvedCategory,
-        templateName: templateName || null,
-        description: `Bot replied to ${to} (${type}): ${message.substring(0, 50)}...`
-      }
-    });
-  } catch (err) {
+  const resolvedCategory = (category || (type === 'template' ? 'UTILITY' : 'SERVICE')).toUpperCase();
+
+  void createAuditLog({
+    action: AuditAction.WHATSAPP_MSG,
+    resource: 'OUTGOING',
+    resourceId: to,
+    companyId: normalizedCompanyId,
+    details: {
+      to,
+      message: message.substring(0, 1000), // Cap length
+      type,
+      category: resolvedCategory,
+      templateName: templateName || null,
+      description: `Bot replied to ${to} (${type}): ${message.substring(0, 50)}...`
+    }
+  }).catch((err) => {
     console.error('Failed to log outgoing WhatsApp message to audit:', err);
-  }
+  });
 }
 
 function safeText(text: string, limit = 4000): string {
@@ -334,8 +385,11 @@ async function enforceMessagingPolicy(
   to: string,
   messageType: 'template' | 'freeform',
   templateName?: string,
-  options?: { requireConsent?: boolean; allowUnsubscribed?: boolean }
+  options?: { requireConsent?: boolean; allowUnsubscribed?: boolean; skipComplianceLookup?: boolean }
 ): Promise<void> {
+  if (options?.skipComplianceLookup && messageType === 'freeform') {
+    return;
+  }
   const compliance = await getSessionComplianceContext(company, to);
   const requireConsent = options?.requireConsent !== false;
   const optInTemplates = new Set<string>();
@@ -607,7 +661,12 @@ export async function sendWhatsAppMessage(
   company: any,
   to: string,
   message: string,
-  options?: { requireConsent?: boolean; allowUnsubscribed?: boolean; includeComplianceFooter?: boolean }
+  options?: {
+    requireConsent?: boolean;
+    allowUnsubscribed?: boolean;
+    includeComplianceFooter?: boolean;
+    skipComplianceLookup?: boolean;
+  }
 ): Promise<any> {
   try {
     await enforceMessagingPolicy(company, to, 'freeform', undefined, options);
@@ -625,13 +684,13 @@ export async function sendWhatsAppMessage(
       }
     };
 
-    const response = await axios.post(url, payload, { headers });
+    const response = await whatsappHttpClient.post(url, payload, { headers });
 
     console.log(`✅ [WhatsApp API] Text message sent to ${to} (${company.name})`);
     console.log(`   Message ID: ${response.data.messages?.[0]?.id || 'N/A'}`);
     
     // Log to audit for SuperAdmin terminal
-    await logOutgoingMessage(company, to, composedMessage, 'text');
+    logOutgoingMessage(company, to, composedMessage, 'text');
     
     return {
       success: true,
@@ -878,7 +937,7 @@ export async function sendWhatsAppTemplate(
 
     // Essential success log is handled in whatsapp.service.ts
     const templateCategory = resolvedTemplate?.template?.category || 'UTILITY';
-    await logOutgoingMessage(company, to, `Template: ${templateName}`, 'template', templateName, templateCategory);
+    logOutgoingMessage(company, to, `Template: ${templateName}`, 'template', templateName, templateCategory);
 
     return {
       success: true,
@@ -906,10 +965,10 @@ export async function sendWhatsAppButtons(
   to: string,
   message: string,
   buttons: Array<{ id: string; title: string }>,
-  options?: { includeComplianceFooter?: boolean }
+  options?: { includeComplianceFooter?: boolean; skipComplianceLookup?: boolean }
 ): Promise<any> {
   try {
-    await enforceMessagingPolicy(company, to, 'freeform');
+    await enforceMessagingPolicy(company, to, 'freeform', undefined, options);
     await enforceRateLimit(company, to);
     const { url, headers } = getWhatsAppConfig(company);
 
@@ -927,7 +986,7 @@ export async function sendWhatsAppButtons(
       .filter((btn) => Boolean(btn.reply.title));
 
     if (sanitizedButtons.length === 0) {
-      return sendWhatsAppMessage(company, to, applyComplianceFooter(message, options?.includeComplianceFooter));
+      return sendWhatsAppMessage(company, to, applyComplianceFooter(message, options?.includeComplianceFooter), options);
     }
 
     const payload = {
@@ -946,12 +1005,12 @@ export async function sendWhatsAppButtons(
       }
     };
 
-    const response = await axios.post(url, payload, { headers });
+    const response = await whatsappHttpClient.post(url, payload, { headers });
 
     console.log(`✅ [WhatsApp API] Buttons sent to ${to} (${company.name})`);
 
     // Log to audit for SuperAdmin terminal
-    await logOutgoingMessage(company, to, composedMessage, 'buttons');
+    logOutgoingMessage(company, to, composedMessage, 'buttons');
 
     return {
       success: true,
@@ -971,7 +1030,7 @@ export async function sendWhatsAppButtons(
       '\n\n' +
       buttons.map((b, i) => `${i + 1}. ${b.title}`).join('\n');
 
-    return sendWhatsAppMessage(company, to, fallbackText);
+    return sendWhatsAppMessage(company, to, fallbackText, options);
   }
 }
 
@@ -988,10 +1047,10 @@ export async function sendWhatsAppCTA(
   url: string,
   headerText?: string,
   footerText?: string,
-  options?: { includeComplianceFooter?: boolean }
+  options?: { includeComplianceFooter?: boolean; skipComplianceLookup?: boolean }
 ): Promise<any> {
   try {
-    await enforceMessagingPolicy(company, to, 'freeform');
+    await enforceMessagingPolicy(company, to, 'freeform', undefined, options);
     await enforceRateLimit(company, to);
     const { url: apiURL, headers } = getWhatsAppConfig(company);
 
@@ -1030,12 +1089,12 @@ export async function sendWhatsAppCTA(
       };
     }
 
-    const response = await axios.post(apiURL, payload, { headers });
+    const response = await whatsappHttpClient.post(apiURL, payload, { headers });
 
     console.log(`✅ WhatsApp CTA sent → ${to} (Button: ${buttonTitle})`);
 
     // Log to audit for SuperAdmin terminal
-    await logOutgoingMessage(company, to, composedMessage, 'cta_url');
+    logOutgoingMessage(company, to, composedMessage, 'cta_url');
 
     return {
       success: true,
@@ -1053,7 +1112,7 @@ export async function sendWhatsAppCTA(
 
     // Fallback to text
     const fallbackText = `${applyComplianceFooter(message, options?.includeComplianceFooter)}\n\n🔗 ${buttonTitle}: ${url}`;
-    return sendWhatsAppMessage(company, to, fallbackText);
+    return sendWhatsAppMessage(company, to, fallbackText, options);
   }
 }
 
@@ -1071,10 +1130,10 @@ export async function sendWhatsAppList(
     title: string;
     rows: Array<{ id: string; title: string; description?: string }>;
   }>,
-  options?: { includeComplianceFooter?: boolean }
+  options?: { includeComplianceFooter?: boolean; skipComplianceLookup?: boolean }
 ): Promise<any> {
   try {
-    await enforceMessagingPolicy(company, to, 'freeform');
+    await enforceMessagingPolicy(company, to, 'freeform', undefined, options);
     await enforceRateLimit(company, to);
     const { url, headers } = getWhatsAppConfig(company);
 
@@ -1118,12 +1177,12 @@ export async function sendWhatsAppList(
       totalRows: validatedSections.reduce((sum, s) => sum + s.rows.length, 0)
     });
 
-    const response = await axios.post(url, payload, { headers });
+    const response = await whatsappHttpClient.post(url, payload, { headers });
 
     console.log(`✅ [WhatsApp API] List sent to ${to} (${company.name})`);
 
     // Log to audit for SuperAdmin terminal
-    await logOutgoingMessage(company, to, composedMessage, 'list');
+    logOutgoingMessage(company, to, composedMessage, 'list');
 
     return {
       success: true,
@@ -1153,7 +1212,7 @@ export async function sendWhatsAppList(
         )
         .join('\n\n');
 
-    return sendWhatsAppMessage(company, to, fallbackText);
+    return sendWhatsAppMessage(company, to, fallbackText, options);
   }
 }
 
@@ -1193,12 +1252,12 @@ export async function sendWhatsAppMedia(
       payload[mediaType].filename = filename;
     }
 
-    const response = await axios.post(url, payload, { headers });
+    const response = await whatsappHttpClient.post(url, payload, { headers });
 
     console.log(`✅ [WhatsApp API] Media (${mediaType}) sent to ${to} (${company.name})`);
     
     // Log to audit
-    await logOutgoingMessage(company, to, `Media (${mediaType}): ${mediaUrl}`, 'media');
+    logOutgoingMessage(company, to, `Media (${mediaType}): ${mediaUrl}`, 'media');
 
     return {
       success: true,
