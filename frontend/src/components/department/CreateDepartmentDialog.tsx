@@ -81,6 +81,7 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
     displayOrder: "999",
   });
   const [companyUsers, setCompanyUsers] = useState<any[]>([]);
+  const [loadingCompanyUsers, setLoadingCompanyUsers] = useState(false);
   const [showCreateUser, setShowCreateUser] = useState(false);
   const currentUserDepartmentId =
     user?.departmentId && typeof user.departmentId === "object"
@@ -179,6 +180,7 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
       setCompanyUsers([]);
       return;
     }
+    setLoadingCompanyUsers(true);
     try {
       const response = await userAPI.getAll({
         companyId: formData.companyId,
@@ -190,6 +192,8 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
       }
     } catch (error) {
       console.error("Failed to fetch company users:", error);
+    } finally {
+      setLoadingCompanyUsers(false);
     }
   }, [formData.companyId]);
 
@@ -285,12 +289,18 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
     setLoading(true);
     try {
       let response;
+      const hasContactUser = Boolean(formData.contactUserId?.trim());
       const dataToSubmit: any = {
         ...formData,
         parentDepartmentId: isSubDepartment 
           ? (formData.parentDepartmentId || undefined) 
           : null,
-        contactUserId: formData.contactUserId || undefined,
+        contactUserId: hasContactUser
+          ? formData.contactUserId.trim()
+          : (editingDepartment ? null : undefined),
+        contactPerson: hasContactUser ? formData.contactPerson : "",
+        contactEmail: hasContactUser ? formData.contactEmail : "",
+        contactPhone: hasContactUser ? formData.contactPhone : "",
       };
 
       if (!isSubDepartment) {
@@ -303,9 +313,19 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
 
         dataToSubmit.displayOrder = Math.floor(dataToSubmit.displayOrder);
       }
-      // Ensure we don't send empty strings for optional fields that should be omitted
+      // Ensure we don't send empty strings for optional fields that should be omitted,
+      // except when editing and explicitly clearing lead/contact fields.
+      const clearableContactKeys = new Set([
+        "contactUserId",
+        "contactPerson",
+        "contactEmail",
+        "contactPhone",
+      ]);
       Object.keys(dataToSubmit).forEach(key => {
-        if (dataToSubmit[key] === "") {
+        if (
+          dataToSubmit[key] === "" &&
+          !(editingDepartment && clearableContactKeys.has(key))
+        ) {
           delete dataToSubmit[key];
         }
       });
@@ -745,30 +765,51 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
                 </TabsContent>}
               </Tabs>
             </div>
- {/* Department Lead / Contact Selection */}
+            {/* Department Lead / Contact Selection */}
             <div className="bg-indigo-50/50 p-4 rounded-xl border border-indigo-100 mb-4 animate-in fade-in slide-in-from-top-4 duration-500">
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center justify-between gap-2 mb-3">
                 <Label className="text-[14px] font-black uppercase tracking-widest text-indigo-500 flex items-center gap-2">
                   <Shield className="w-3 h-3" />
                   Department Lead / Contact Personnel
                 </Label>
-                {formData.contactUserId && onEditUser && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const selected = companyUsers.find(u => u._id === formData.contactUserId);
-                      if (selected) onEditUser(selected);
-                    }}
-                    className="text-[15px] font-black uppercase tracking-[0.1em] text-indigo-600 hover:text-white hover:bg-indigo-600 bg-white px-2 py-1 rounded-md border border-indigo-200 shadow-sm transition-all active:scale-95 flex items-center gap-1.5"
-                  >
-                    <User className="w-2.5 h-2.5" />
-                    Edit User Profile
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {formData.contactUserId && onEditUser && (() => {
+                    const selected = companyUsers.find(u => u._id === formData.contactUserId);
+                    return selected ? (
+                      <button
+                        type="button"
+                        onClick={() => onEditUser(selected)}
+                        className="text-[12px] font-black uppercase tracking-[0.08em] text-indigo-600 hover:text-white hover:bg-indigo-600 bg-white px-2 py-1 rounded-md border border-indigo-200 shadow-sm transition-all active:scale-95 flex items-center gap-1.5"
+                      >
+                        <User className="w-2.5 h-2.5" />
+                        Edit User Profile
+                      </button>
+                    ) : null;
+                  })()}
+                  {(formData.contactUserId || formData.contactPerson) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          contactUserId: "",
+                          contactPerson: "",
+                          contactEmail: "",
+                          contactPhone: "",
+                        }))
+                      }
+                      className="text-[12px] font-black uppercase tracking-[0.08em] text-rose-600 hover:text-white hover:bg-rose-600 bg-white px-2 py-1 rounded-md border border-rose-200 shadow-sm transition-all active:scale-95 flex items-center gap-1"
+                      title="Clear assigned Department Lead"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
               <SearchableSelect
-                options={companyUsers
-                  .sort((a, b) => a.firstName.localeCompare(b.firstName))
+                options={[...companyUsers]
+                  .sort((a, b) => (a.firstName || "").localeCompare(b.firstName || ""))
                   .map((u) => {
                     const roleName = (u.customRoleId && typeof u.customRoleId === 'object') 
                       ? u.customRoleId.name 
@@ -807,6 +848,13 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
                 placeholder="-- Select Lead --"
                 className="w-full bg-white"
               />
+              {!loadingCompanyUsers &&
+                formData.contactUserId &&
+                !companyUsers.some((u) => String(u._id) === String(formData.contactUserId)) && (
+                  <p className="mt-2 text-[12px] text-amber-700 font-bold">
+                    Previously linked lead{formData.contactPerson ? ` (${formData.contactPerson})` : ""} is inactive or unavailable. Select a new lead or click Clear.
+                  </p>
+                )}
               <p className="mt-2 text-[15px] text-slate-400 font-bold uppercase tracking-widest leading-relaxed">
                 {formData.contactUserId 
                   ? "This user will be designated as the primary point of contact for this unit."

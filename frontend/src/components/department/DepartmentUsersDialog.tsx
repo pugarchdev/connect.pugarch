@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ChevronDown,
   Check,
+  UserMinus,
 } from "lucide-react";
 import LoadingSpinner from "@/components/ui/LoadingSpinner";
 import { toast } from "react-hot-toast";
@@ -50,10 +51,63 @@ export default function DepartmentUsersDialog({
   const [allCompanyUsers, setAllCompanyUsers] = useState<User[]>([]);
   const [loadingAllUsers, setLoadingAllUsers] = useState(false);
   const [assigningUser, setAssigningUser] = useState<string | null>(null);
+  const [unassigningUser, setUnassigningUser] = useState<string | null>(null);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [isAssigningMultiple, setIsAssigningMultiple] = useState(false);
   const [dropdownSearch, setDropdownSearch] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+
+  const getNormalizedUserDeptIds = (u: User): string[] => {
+    const raw = [
+      ...(Array.isArray(u.departmentIds) ? u.departmentIds : []),
+      ...(u.departmentId ? [u.departmentId] : []),
+    ]
+      .map((d: any) => (typeof d === "object" && d !== null ? d._id : d))
+      .filter(Boolean)
+      .map(String);
+    return Array.from(new Set(raw));
+  };
+
+  const formatUserDepartments = (u: User): string => {
+    const idToName = new Map<string, string>();
+    const entries = [
+      ...(Array.isArray(u.departmentIds) ? u.departmentIds : []),
+      ...(u.departmentId ? [u.departmentId] : []),
+    ];
+
+    entries.forEach((dept) => {
+      if (dept && typeof dept === "object" && dept._id && dept.name) {
+        idToName.set(String(dept._id), dept.name);
+      }
+    });
+
+    const labels: string[] = [];
+    const seen = new Set<string>();
+
+    entries.forEach((dept) => {
+      if (!dept) return;
+      const id = typeof dept === "object" ? String(dept._id || "") : String(dept);
+      const name =
+        (typeof dept === "object" ? dept.name : undefined) ||
+        (id ? idToName.get(id) : undefined) ||
+        id;
+      const dedupeKey = id || name;
+      if (name && dedupeKey && !seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        labels.push(name);
+      }
+    });
+
+    return labels.length > 0 ? labels.join(", ") : "Not mapped";
+  };
+
+  const dispatchPortalRefresh = () => {
+    window.dispatchEvent(
+      new CustomEvent("REFRESH_PORTAL_DATA", {
+        detail: { scope: ["DEPARTMENTS", "USERS", "DASHBOARD"] },
+      }),
+    );
+  };
 
   const fetchUsers = useCallback(async () => {
     if (!departmentId) return;
@@ -76,18 +130,17 @@ export default function DepartmentUsersDialog({
   }, [departmentId, companyId]);
 
   const fetchAllCompanyUsers = useCallback(async () => {
-    if (!companyId) return;
     setLoadingAllUsers(true);
     try {
       const response = await userAPI.getAll({
-        companyId: companyId,
+        companyId: companyId || undefined,
         limit: 500,
       });
       if (response.success) {
         // Filter out users already in this department
-        const existingIds = users.map((u) => u._id);
+        const existingIds = new Set(users.map((u) => String(u._id)));
         const filtered = response.data.users.filter(
-          (u: User) => !existingIds.includes(u._id),
+          (u: User) => !existingIds.has(String(u._id)),
         );
         setAllCompanyUsers(filtered);
       }
@@ -101,6 +154,12 @@ export default function DepartmentUsersDialog({
   useEffect(() => {
     if (isOpen && departmentId) {
       fetchUsers();
+    } else if (!isOpen) {
+      setShowAddExisting(false);
+      setSelectedUserIds([]);
+      setDropdownSearch("");
+      setIsDropdownOpen(false);
+      setSearchTerm("");
     }
   }, [isOpen, departmentId, fetchUsers]);
 
@@ -111,31 +170,31 @@ export default function DepartmentUsersDialog({
   }, [showAddExisting, fetchAllCompanyUsers]);
 
   const handleAssignUser = async (userToAssign: User) => {
+    if (!departmentId) return;
     setAssigningUser(userToAssign._id);
     try {
-      const currentDeptIds = userToAssign.departmentIds?.map((d: any) =>
-        typeof d === "object" ? d._id : d,
-      ) || [];
-      if (!currentDeptIds.includes(departmentId)) {
-        const newDeptIds = [...currentDeptIds, departmentId];
+      const currentDeptIds = getNormalizedUserDeptIds(userToAssign);
+      if (!currentDeptIds.includes(String(departmentId))) {
+        const newDeptIds = [...currentDeptIds, String(departmentId)];
         const response = await userAPI.update(userToAssign._id, {
           departmentIds: newDeptIds,
         });
         if (response.success) {
           toast.success(`${userToAssign.firstName} assigned to department`);
-          fetchUsers();
+          await fetchUsers();
           setAllCompanyUsers(prev => prev.filter(u => u._id !== userToAssign._id));
+          dispatchPortalRefresh();
         }
       }
     } catch (error: any) {
-      toast.error(error.message || "Failed to assign user");
+      toast.error(error?.response?.data?.message || error.message || "Failed to assign user");
     } finally {
       setAssigningUser(null);
     }
   };
 
   const handleAssignMultiple = async () => {
-    if (selectedUserIds.length === 0) return;
+    if (selectedUserIds.length === 0 || !departmentId) return;
     setIsAssigningMultiple(true);
     let successCount = 0;
     try {
@@ -143,12 +202,10 @@ export default function DepartmentUsersDialog({
         const userToAssign = allCompanyUsers.find(u => u._id === userId);
         if (!userToAssign) continue;
 
-        const currentDeptIds = userToAssign.departmentIds?.map((d: any) =>
-          typeof d === "object" ? d._id : d,
-        ) || [];
+        const currentDeptIds = getNormalizedUserDeptIds(userToAssign);
         
-        if (!currentDeptIds.includes(departmentId)) {
-          const newDeptIds = [...currentDeptIds, departmentId];
+        if (!currentDeptIds.includes(String(departmentId))) {
+          const newDeptIds = [...currentDeptIds, String(departmentId)];
           const response = await userAPI.update(userId, {
             departmentIds: newDeptIds,
           });
@@ -158,14 +215,37 @@ export default function DepartmentUsersDialog({
       
       if (successCount > 0) {
         toast.success(`${successCount} personnel assigned successfully`);
-        fetchUsers();
+        await fetchUsers();
         setShowAddExisting(false);
         setSelectedUserIds([]);
+        setIsDropdownOpen(false);
+        dispatchPortalRefresh();
       }
     } catch (error: any) {
       toast.error("Some assignments failed");
     } finally {
       setIsAssigningMultiple(false);
+    }
+  };
+
+  const handleUnassignUser = async (userToUnassign: User) => {
+    if (!departmentId) return;
+    setUnassigningUser(userToUnassign._id);
+    try {
+      const currentDeptIds = getNormalizedUserDeptIds(userToUnassign);
+      const remainingIds = currentDeptIds.filter((id) => id !== String(departmentId));
+      const response = await userAPI.update(userToUnassign._id, {
+        departmentIds: remainingIds,
+      });
+      if (response.success) {
+        toast.success(`${userToUnassign.firstName} unassigned from ${departmentName || "department"}`);
+        await fetchUsers();
+        dispatchPortalRefresh();
+      }
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || error.message || "Failed to unassign user");
+    } finally {
+      setUnassigningUser(null);
     }
   };
 
@@ -308,7 +388,12 @@ export default function DepartmentUsersDialog({
                       onClick={() => setIsDropdownOpen(false)}
                     />
                     <div className="absolute top-full left-0 right-0 mt-1 max-h-60 overflow-y-auto z-[70] bg-white rounded-xl border border-indigo-100 shadow-2xl p-1 custom-scrollbar animate-in slide-in-from-top-2 duration-200">
-                      {allCompanyUsers
+                      {loadingAllUsers ? (
+                        <div className="p-4 text-center text-slate-400 text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-2">
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          Loading available personnel...
+                        </div>
+                      ) : allCompanyUsers
                         .filter(u => 
                           u.firstName.toLowerCase().includes(dropdownSearch.toLowerCase()) ||
                           u.lastName.toLowerCase().includes(dropdownSearch.toLowerCase()) ||
@@ -434,18 +519,38 @@ export default function DepartmentUsersDialog({
                         <h4 className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors break-words">
                           {user.firstName} {user.lastName}
                         </h4>
-                        {onEditUser && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onEditUser && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onEditUser(user);
+                              }}
+                              className="p-1.5 rounded-lg bg-slate-50 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-all opacity-0 group-hover:opacity-100"
+                              title="Edit User Detail"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onEditUser(user);
+                              handleUnassignUser(user);
                             }}
-                            className="p-1.5 rounded-lg bg-slate-50 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-all opacity-0 group-hover:opacity-100"
-                            title="Edit User Detail"
+                            disabled={unassigningUser === user._id}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 hover:text-rose-700 border border-rose-200/80 text-[11px] font-bold transition-all disabled:opacity-50"
+                            title={`Unassign from ${departmentName || "this department"}`}
                           >
-                            <Edit2 className="w-3.5 h-3.5" />
+                            {unassigningUser === user._id ? (
+                              <RefreshCw className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <UserMinus className="w-3 h-3" />
+                            )}
+                            <span>{unassigningUser === user._id ? "Removing..." : "Unassign"}</span>
                           </button>
-                        )}
+                        </div>
                       </div>
                       <div className="flex flex-col gap-1 mt-1">
                         <div className="flex items-center gap-1.5 text-xs text-slate-500">
@@ -472,14 +577,7 @@ export default function DepartmentUsersDialog({
                                 Department
                               </div>
                               <div className="text-[11px] font-bold leading-snug text-slate-700 break-words">
-                                {typeof user.departmentId === "object"
-                                  ? user.departmentId?.name
-                                  : user.departmentIds
-                                      ?.map((dept) =>
-                                        typeof dept === "object" ? dept.name : dept,
-                                      )
-                                      .filter(Boolean)
-                                      .join(", ") || "Not mapped"}
+                                {formatUserDepartments(user)}
                               </div>
                             </div>
                             <div className="rounded-lg border border-amber-100 bg-amber-50 px-2 py-1">

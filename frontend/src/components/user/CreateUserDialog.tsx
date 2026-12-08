@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import { companyAPI, Company } from "@/lib/api/company";
 import { departmentAPI, Department } from "@/lib/api/department";
 import { roleAPI, Role } from "@/lib/api/role";
 import { useAuth } from "@/contexts/AuthContext";
-import { UserRole, UserRoleType, Permission, hasPermission, isSuperAdmin, isCompanyAdminOrHigher } from "@/lib/permissions";
+import { UserRole, UserRoleType, Permission, hasPermission, isSuperAdmin, isCompanyAdminOrHigher, isDepartmentAdminOrHigher } from "@/lib/permissions";
 import toast from "react-hot-toast";
 import {
   validatePhoneNumber,
@@ -42,6 +42,70 @@ interface CreateUserDialogProps {
 
 // allowedRoleNames removed to allow all custom roles to be visible and selectable.
 
+
+const normalizeDeptIds = (ids: unknown): string[] => {
+  if (!Array.isArray(ids)) return [];
+  const seen = new Set<string>();
+  for (const item of ids) {
+    const raw = item && typeof item === "object" ? (item as any)._id : item;
+    if (raw !== null && raw !== undefined && String(raw).trim() !== "") {
+      seen.add(String(raw));
+    }
+  }
+  return Array.from(seen);
+};
+
+const getUserDepartmentIds = (u: any): string[] => {
+  if (!u) return [];
+  const ids = new Set<string>();
+  if (u.departmentId) {
+    const single = typeof u.departmentId === "object" ? u.departmentId?._id : u.departmentId;
+    if (single !== null && single !== undefined && String(single).trim() !== "") {
+      ids.add(String(single));
+    }
+  }
+  for (const id of normalizeDeptIds(u.departmentIds)) {
+    ids.add(id);
+  }
+  return Array.from(ids);
+};
+
+const getParentDeptId = (dept: Department): string => {
+  if (!dept.parentDepartmentId) return "";
+  if (typeof dept.parentDepartmentId === "object") {
+    const id = (dept.parentDepartmentId as any)?._id;
+    return id !== null && id !== undefined ? String(id) : "";
+  }
+  return String(dept.parentDepartmentId);
+};
+
+const getParentDeptName = (dept: Department, allDepts: Department[]): string => {
+  if (!dept.parentDepartmentId) return "";
+  if (typeof dept.parentDepartmentId === "object" && (dept.parentDepartmentId as any)?.name) {
+    return (dept.parentDepartmentId as any).name;
+  }
+  const pid = getParentDeptId(dept);
+  if (!pid) return "";
+  const parent = allDepts.find((d) => String(d._id) === pid);
+  return parent?.name || "";
+};
+
+const filterDepartmentsByHierarchy = (allDepts: Department[], rootDeptIds: string[]): Department[] => {
+  const allowedIds = new Set<string>(rootDeptIds.map(String));
+  let added = true;
+  while (added) {
+    added = false;
+    for (const dept of allDepts) {
+      const deptId = String(dept._id);
+      const pid = getParentDeptId(dept);
+      if (pid && allowedIds.has(pid) && !allowedIds.has(deptId)) {
+        allowedIds.add(deptId);
+        added = true;
+      }
+    }
+  }
+  return allDepts.filter((dept) => allowedIds.has(String(dept._id)));
+};
 
 export default function CreateUserDialog({
   isOpen,
@@ -82,6 +146,16 @@ export default function CreateUserDialog({
 
   const [selectedMainDeptId, setSelectedMainDeptId] = useState<string>("");
   const [selectedSubDeptId, setSelectedSubDeptId] = useState<string>("");
+  const [multiFilterMainDeptId, setMultiFilterMainDeptId] = useState<string>("");
+  const [multiFilterSubDeptId, setMultiFilterSubDeptId] = useState<string>("");
+  const hasAutoSelectedMainRef = useRef(false);
+
+  const canAssignDepartments =
+    !hideDepartmentSelection &&
+    (isCompanyAdminOrHigher(user) ||
+      isDepartmentAdminOrHigher(user) ||
+      ((hasPermission(user, Permission.CREATE_USER) || hasPermission(user, Permission.UPDATE_USER)) &&
+        (user?.scope === "department" || user?.scope === "company" || user?.scope === "platform")));
 
   const getAllPossibleRoles = useCallback(() => {
     if (!user) return [];
@@ -162,19 +236,16 @@ export default function CreateUserDialog({
     try {
       const response = await departmentAPI.getAll({ companyId, listAll: true });
       if (response.success) {
-        let filteredDepartments = response.data.departments;
-        if (!isSuperAdmin(user)) {
-          const userDeptId = user?.departmentId ? (typeof user.departmentId === "object" ? (user.departmentId as any)._id : user.departmentId) : "";
-          if (userDeptId) {
-            filteredDepartments = filteredDepartments.filter(
-              (dept: Department) => {
-                const deptId = dept._id?.toString() || dept._id;
-                const parentId = typeof dept.parentDepartmentId === "object" ? (dept.parentDepartmentId as any)?._id : dept.parentDepartmentId;
-                const parentIdStr = parentId?.toString() || parentId;
-                return deptId === userDeptId || parentIdStr === userDeptId;
-              }
-            );
-          }
+        let filteredDepartments: Department[] = response.data.departments || [];
+        if (
+          !isCompanyAdminOrHigher(user) &&
+          user?.scope !== "company" &&
+          user?.scope !== "platform"
+        ) {
+          const userDeptIds = getUserDepartmentIds(user);
+          filteredDepartments = userDeptIds.length > 0
+            ? filterDepartmentsByHierarchy(filteredDepartments, userDeptIds)
+            : [];
         }
 
         setDepartments(filteredDepartments);
@@ -214,10 +285,26 @@ export default function CreateUserDialog({
 
   useEffect(() => {
     if (isOpen) {
+      hasAutoSelectedMainRef.current = false;
       fetchCompanies();
       fetchDepartments();
+      setSelectedMainDeptId("");
+      setSelectedSubDeptId("");
+      setMultiFilterMainDeptId("");
+      setMultiFilterSubDeptId("");
 
       if (editingUser) {
+        const normalizedDeptIds = normalizeDeptIds(editingUser.departmentIds);
+        const rawSingleDeptId = editingUser.departmentId
+          ? typeof editingUser.departmentId === "object"
+            ? editingUser.departmentId?._id
+            : editingUser.departmentId
+          : "";
+        const normalizedSingleDeptId = rawSingleDeptId ? String(rawSingleDeptId) : "";
+        const initialDeptIds = normalizedDeptIds.length > 0
+          ? normalizedDeptIds
+          : (normalizedSingleDeptId ? [normalizedSingleDeptId] : []);
+
         setFormData({
           firstName: editingUser.firstName || "",
           lastName: editingUser.lastName || "",
@@ -229,9 +316,9 @@ export default function CreateUserDialog({
           role: editingUser.customRoleId
             ? `CUSTOM:${typeof editingUser.customRoleId === "object" ? (editingUser.customRoleId as any)._id : editingUser.customRoleId}`
             : editingUser.role || "",
-          companyId: typeof editingUser.companyId === "object" ? editingUser.companyId?._id : editingUser.companyId || "",
-          departmentId: typeof editingUser.departmentId === "object" ? editingUser.departmentId?._id : editingUser.departmentId || "",
-          departmentIds: editingUser.departmentIds?.map(d => typeof d === "object" ? (d as any)?._id : d) || [],
+          companyId: typeof editingUser.companyId === "object" ? editingUser.companyId?._id || "" : editingUser.companyId || "",
+          departmentId: normalizedSingleDeptId,
+          departmentIds: initialDeptIds,
           notificationSettings: {
             email: editingUser.notificationSettings?.email ?? true,
             whatsapp: editingUser.notificationSettings?.whatsapp ?? true,
@@ -239,9 +326,7 @@ export default function CreateUserDialog({
           }
         });
 
-        if (editingUser.departmentIds && editingUser.departmentIds.length > 0) {
-          setIsMultiDept(true);
-        }
+        setIsMultiDept(initialDeptIds.length > 1);
       } else {
         const userCompanyId = user?.companyId ? (typeof user.companyId === "object" ? user.companyId._id : user.companyId) : "";
         const userDepartmentId = user?.departmentId ? (typeof user.departmentId === "object" ? user.departmentId._id : user.departmentId) : "";
@@ -255,8 +340,8 @@ export default function CreateUserDialog({
           designation: "",
           designations: [],
           role: "",
-          companyId: defaultCompanyId || userCompanyId || "",
-          departmentId: userDepartmentId || "",
+          companyId: defaultCompanyId || (userCompanyId ? String(userCompanyId) : ""),
+          departmentId: userDepartmentId ? String(userDepartmentId) : "",
           departmentIds: [],
           notificationSettings: {
             email: true,
@@ -268,11 +353,53 @@ export default function CreateUserDialog({
         setIsMultiDept(false);
         const effectiveCompanyId = defaultCompanyId || userCompanyId;
         if (effectiveCompanyId) {
-          fetchDepartments(effectiveCompanyId);
+          fetchDepartments(String(effectiveCompanyId));
         }
       }
     }
   }, [isOpen, user, editingUser, fetchCompanies, fetchDepartments, defaultCompanyId]);
+
+  useEffect(() => {
+    if (!isOpen || departments.length === 0) return;
+
+    if (editingUser) {
+      const normalizedDeptIds = normalizeDeptIds(editingUser.departmentIds);
+      const rawSingleDeptId = editingUser.departmentId
+        ? typeof editingUser.departmentId === "object"
+          ? editingUser.departmentId?._id
+          : editingUser.departmentId
+        : "";
+      const effectiveDeptId = rawSingleDeptId
+        ? String(rawSingleDeptId)
+        : (normalizedDeptIds[0] || "");
+
+      if (effectiveDeptId) {
+        const dept = departments.find((d) => String(d._id) === effectiveDeptId);
+        if (dept) {
+          const parentId = getParentDeptId(dept);
+          if (parentId) {
+            setSelectedMainDeptId(parentId);
+            setSelectedSubDeptId(effectiveDeptId);
+          } else {
+            setSelectedMainDeptId(effectiveDeptId);
+            setSelectedSubDeptId("");
+          }
+        } else {
+          setSelectedMainDeptId("");
+          setSelectedSubDeptId("");
+        }
+      } else {
+        setSelectedMainDeptId("");
+        setSelectedSubDeptId("");
+      }
+    } else if (!isCompanyAdminOrHigher(user) && canAssignDepartments && !hasAutoSelectedMainRef.current) {
+      const mainDepts = departments.filter((d) => !d.parentDepartmentId);
+      if (mainDepts.length === 1) {
+        hasAutoSelectedMainRef.current = true;
+        setSelectedMainDeptId(String(mainDepts[0]._id));
+      }
+    }
+  }, [isOpen, editingUser, departments, user, canAssignDepartments]);
 
   useEffect(() => {
     if (formData.companyId) {
@@ -328,17 +455,22 @@ export default function CreateUserDialog({
       }
 
       const forceDeptId = forceSingleDepartmentId?.trim();
-      const fallbackDeptIds = formData.departmentIds?.length
-        ? formData.departmentIds
-        : (formData.departmentId ? [formData.departmentId] : []);
+      const fallbackDeptIds = normalizeDeptIds(
+        formData.departmentIds?.length
+          ? formData.departmentIds
+          : (formData.departmentId ? [formData.departmentId] : [])
+      );
 
-      const finalDeptIds = forceDeptId
+      const rawFinalDeptIds = forceDeptId
         ? [forceDeptId]
-        : isMultiDept 
-        ? formData.departmentIds 
-        : (selectedSubDeptId 
-            ? [selectedSubDeptId] 
-            : (selectedMainDeptId && selectedMainDeptId !== "NONE" ? [selectedMainDeptId] : fallbackDeptIds));
+        : !canAssignDepartments
+          ? fallbackDeptIds
+          : isMultiDept
+            ? formData.departmentIds
+            : (selectedSubDeptId
+                ? [selectedSubDeptId]
+                : (selectedMainDeptId && selectedMainDeptId !== "NONE" ? [selectedMainDeptId] : []));
+      const finalDeptIds = normalizeDeptIds(rawFinalDeptIds);
 
       const submissionData: any = {
         ...formData,
@@ -346,11 +478,7 @@ export default function CreateUserDialog({
         customRoleId: submissionCustomRoleId || null,
         companyId: formData.companyId || undefined,
         departmentIds: finalDeptIds,
-        departmentId: forceDeptId
-          ? forceDeptId
-          : isMultiDept 
-          ? (formData.departmentIds.length > 0 ? formData.departmentIds[0] : undefined)
-          : (selectedSubDeptId || (selectedMainDeptId === "NONE" ? undefined : selectedMainDeptId) || formData.departmentId || undefined),
+        departmentId: finalDeptIds.length > 0 ? finalDeptIds[0] : undefined,
       };
 
       let response;
@@ -381,9 +509,11 @@ export default function CreateUserDialog({
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     if (name === "companyId") {
-      setFormData((prev) => ({ ...prev, [name]: value, departmentId: "" }));
+      setFormData((prev) => ({ ...prev, [name]: value, departmentId: "", departmentIds: [] }));
       setSelectedMainDeptId("");
       setSelectedSubDeptId("");
+      setMultiFilterMainDeptId("");
+      setMultiFilterSubDeptId("");
       return;
     }
     setFormData((prev) => ({ ...prev, [name]: value }));
@@ -533,9 +663,11 @@ export default function CreateUserDialog({
                         options={companies.map(c => ({ value: c._id, label: c.name }))}
                         value={formData.companyId}
                         onValueChange={(value) => {
-                            setFormData((prev) => ({ ...prev, companyId: value, departmentId: "" }));
+                            setFormData((prev) => ({ ...prev, companyId: value, departmentId: "", departmentIds: [] }));
                             setSelectedMainDeptId("");
                             setSelectedSubDeptId("");
+                            setMultiFilterMainDeptId("");
+                            setMultiFilterSubDeptId("");
                         }}
                         placeholder="Select a company"
                         className="w-full"
@@ -543,7 +675,7 @@ export default function CreateUserDialog({
                 </div>
             )}
 
-            {!hideDepartmentSelection && isCompanyAdminOrHigher(user) && (
+            {canAssignDepartments && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50">
                   <div className="flex items-center gap-3">
@@ -555,19 +687,47 @@ export default function CreateUserDialog({
                   </div>
                   <Switch 
                     checked={isMultiDept} 
-                    onCheckedChange={setIsMultiDept} 
+                    onCheckedChange={(checked) => {
+                      setIsMultiDept(checked);
+                      if (checked) {
+                        if (formData.departmentIds.length === 0) {
+                          const singleId = selectedSubDeptId || (selectedMainDeptId && selectedMainDeptId !== "NONE" ? selectedMainDeptId : "");
+                          if (singleId) {
+                            setFormData(prev => ({ ...prev, departmentIds: [String(singleId)] }));
+                          }
+                        }
+                      } else {
+                        if (formData.departmentIds.length === 0) {
+                          setSelectedMainDeptId("");
+                          setSelectedSubDeptId("");
+                        } else if (formData.departmentIds.length === 1) {
+                          const singleId = String(formData.departmentIds[0]);
+                          const dept = departments.find(d => String(d._id) === singleId);
+                          if (dept) {
+                            const pid = getParentDeptId(dept);
+                            if (pid) {
+                              setSelectedMainDeptId(pid);
+                              setSelectedSubDeptId(singleId);
+                            } else {
+                              setSelectedMainDeptId(singleId);
+                              setSelectedSubDeptId("");
+                            }
+                          }
+                        }
+                      }
+                    }} 
                     className="data-[state=checked]:bg-indigo-600"
                   />
                 </div>
 
-                {!isMultiDept && isCompanyAdminOrHigher(user) ? (
+                {!isMultiDept ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-in fade-in slide-in-from-top-2 duration-300">
                       <div>
                           <Label>Main Department</Label>
                           <SearchableSelect
                               options={[
                                   ...(isCompanyAdmin() ? [{ value: "NONE", label: "🏢 FULL COMPANY (NO DEPARTMENT)" }] : []),
-                                  ...departments.filter(d => !d.parentDepartmentId).map(d => ({ value: d._id, label: d.name }))
+                                  ...departments.filter(d => !d.parentDepartmentId).map(d => ({ value: String(d._id), label: d.name }))
                               ]}
                               value={selectedMainDeptId}
                               onValueChange={(value) => {
@@ -579,14 +739,14 @@ export default function CreateUserDialog({
                               className="w-full"
                           />
                       </div>
-                      {selectedMainDeptId && (
+                      {selectedMainDeptId && selectedMainDeptId !== "NONE" && (
                           <div>
                               <Label>Sub Department</Label>
                               <SearchableSelect
-                                  options={departments.filter(d => {
-                                      const pid = typeof d.parentDepartmentId === "object" ? (d.parentDepartmentId as any)?._id : d.parentDepartmentId;
-                                      return pid === selectedMainDeptId;
-                                  }).map(d => ({ value: d._id, label: d.name }))}
+                                  options={[
+                                      { value: "", label: "None (Map to Main)" },
+                                      ...departments.filter(d => getParentDeptId(d) === String(selectedMainDeptId)).map(d => ({ value: String(d._id), label: d.name }))
+                                  ]}
                                   value={selectedSubDeptId}
                                   onValueChange={(value) => setSelectedSubDeptId(value)}
                                   placeholder="None (Map to Main)"
@@ -604,13 +764,16 @@ export default function CreateUserDialog({
                             Department Branch
                           </Label>
                           <SearchableSelect
-                              options={departments.filter(d => !d.parentDepartmentId).map(d => ({ value: d._id, label: d.name }))}
-                              value={selectedMainDeptId}
+                              options={[
+                                { value: "", label: "All Branches" },
+                                ...departments.filter(d => !d.parentDepartmentId).map(d => ({ value: String(d._id), label: d.name }))
+                              ]}
+                              value={multiFilterMainDeptId}
                               onValueChange={(val) => {
-                                  setSelectedMainDeptId(val);
-                                  setSelectedSubDeptId("");
+                                  setMultiFilterMainDeptId(val);
+                                  setMultiFilterSubDeptId("");
                               }}
-                              placeholder="Find Branch"
+                              placeholder="All Branches"
                               className="w-full bg-white"
                           />
                       </div>
@@ -620,13 +783,13 @@ export default function CreateUserDialog({
                             Sub-Unit Filter
                           </Label>
                           <SearchableSelect
-                              options={departments.filter(d => {
-                                  const pid = typeof d.parentDepartmentId === "object" ? (d.parentDepartmentId as any)?._id : d.parentDepartmentId;
-                                  return pid === selectedMainDeptId;
-                              }).map(d => ({ value: d._id, label: d.name }))}
-                              value={selectedSubDeptId}
-                              onValueChange={(val) => setSelectedSubDeptId(val)}
-                              placeholder="Find Specific Unit"
+                              options={[
+                                { value: "", label: "All Sub-Units" },
+                                ...departments.filter(d => getParentDeptId(d) === String(multiFilterMainDeptId)).map(d => ({ value: String(d._id), label: d.name }))
+                              ]}
+                              value={multiFilterSubDeptId}
+                              onValueChange={(val) => setMultiFilterSubDeptId(val)}
+                              placeholder="All Sub-Units"
                               className="w-full bg-white"
                           />
                       </div>
@@ -649,50 +812,63 @@ export default function CreateUserDialog({
 
                     <div className="border rounded-xl px-2 py-2 bg-slate-50 max-h-[160px] overflow-y-auto custom-scrollbar space-y-1">
                       {departments.length === 0 && <p className="text-[14px] text-slate-400 text-center py-4">No departments found for this company</p>}
-                      {departments
-                        .filter(dept => {
-                           if (formData.departmentIds.includes(dept._id)) return true;
-                           if (!selectedMainDeptId && !selectedSubDeptId) return true;
-                           
-                           const isMain = dept._id === selectedMainDeptId;
-                           const pid = typeof dept.parentDepartmentId === "object" ? (dept.parentDepartmentId as any)?._id : dept.parentDepartmentId;
-                           const isChildOfSelectedMain = pid === selectedMainDeptId;
-                           const isSelectedSub = dept._id === selectedSubDeptId;
-                           
-                           return isMain || isChildOfSelectedMain || isSelectedSub;
-                        })
-                        .map((dept) => {
-                          const isSub = !!dept.parentDepartmentId;
-                          const isSelected = formData.departmentIds.includes(dept._id);
-                          return (
-                            <div 
-                              key={dept._id} 
-                              className={`flex items-center gap-3 p-2 rounded-lg transition-all cursor-pointer ${isSelected ? "bg-indigo-50 border border-indigo-100 shadow-sm" : "hover:bg-white border border-transparent"}`}
-                              onClick={() => {
-                                setFormData(prev => {
-                                  const newIds = isSelected 
-                                    ? prev.departmentIds.filter(id => id !== dept._id)
-                                    : [...prev.departmentIds, dept._id];
-                                  return { ...prev, departmentIds: newIds };
-                                });
-                              }}
-                            >
-                              <div className={`w-4 h-4 rounded border flex items-center justify-center transition-all ${isSelected ? "bg-indigo-600 border-indigo-600 shadow-sm" : "bg-white border-slate-300"}`}>
-                                {isSelected && <Check className="w-2.5 h-2.5 text-white" />}
-                              </div>
-                              <div className="flex flex-col">
-                                <span className={`text-[15px] font-bold ${isSelected ? "text-indigo-700" : "text-slate-700"}`}>
-                                  {dept.name}
-                                </span>
-                                {isSub && (
-                                  <span className="text-[14px] font-bold text-slate-400 uppercase tracking-widest">
-                                    Sub-Unit mapping
+                      {(() => {
+                        const selectedSet = new Set(formData.departmentIds.map(String));
+                        return departments
+                          .filter(dept => {
+                            const deptId = String(dept._id);
+                            if (selectedSet.has(deptId)) return true;
+                            if (!multiFilterMainDeptId && !multiFilterSubDeptId) return true;
+
+                            const isMain = deptId === String(multiFilterMainDeptId);
+                            const pid = getParentDeptId(dept);
+                            const isChildOfSelectedMain = pid === String(multiFilterMainDeptId);
+                            const isSelectedSub = deptId === String(multiFilterSubDeptId);
+
+                            return isMain || isChildOfSelectedMain || isSelectedSub;
+                          })
+                          .sort((a, b) => {
+                            const aSelected = selectedSet.has(String(a._id)) ? 0 : 1;
+                            const bSelected = selectedSet.has(String(b._id)) ? 0 : 1;
+                            return aSelected - bSelected;
+                          })
+                          .map((dept) => {
+                            const deptId = String(dept._id);
+                            const isSub = !!dept.parentDepartmentId;
+                            const parentName = isSub ? getParentDeptName(dept, departments) : "";
+                            const isSelected = selectedSet.has(deptId);
+                            return (
+                              <div 
+                                key={deptId} 
+                                className={`flex items-center gap-3 p-2 rounded-lg transition-all cursor-pointer ${isSelected ? "bg-indigo-50 border border-indigo-100 shadow-sm" : "hover:bg-white border border-transparent"}`}
+                                onClick={() => {
+                                  setFormData(prev => {
+                                    const normalized = normalizeDeptIds(prev.departmentIds);
+                                    const exists = normalized.includes(deptId);
+                                    const newIds = exists
+                                      ? normalized.filter(id => id !== deptId)
+                                      : [...normalized, deptId];
+                                    return { ...prev, departmentIds: newIds };
+                                  });
+                                }}
+                              >
+                                <div className={`w-4 h-4 rounded border flex items-center justify-center transition-all ${isSelected ? "bg-indigo-600 border-indigo-600 shadow-sm" : "bg-white border-slate-300"}`}>
+                                  {isSelected && <Check className="w-2.5 h-2.5 text-white" />}
+                                </div>
+                                <div className="flex flex-col">
+                                  <span className={`text-[15px] font-bold ${isSelected ? "text-indigo-700" : "text-slate-700"}`}>
+                                    {dept.name}
                                   </span>
-                                )}
+                                  {isSub && (
+                                    <span className="text-[14px] font-bold text-slate-400 uppercase tracking-widest">
+                                      {parentName ? `Sub-Unit · ${parentName}` : "Sub-Unit mapping"}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          });
+                      })()}
                     </div>
                   </div>
                 )}

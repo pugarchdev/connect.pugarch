@@ -6,9 +6,14 @@ import { requirePermission } from '../middleware/rbac';
 import { requireDatabaseConnection } from '../middleware/dbConnection';
 import { buildNameSearchQuery, escapeRegExp } from '../utils/searchUtils';
 import { logUserAction } from '../utils/auditLogger';
-import Role from '../models/Role';
 import User from '../models/User';
 import { AuditAction, Permission, UserRole } from '../config/constants';
+import {
+  applyResolvedHeadToDepartmentObj,
+  getAdminRolesForCompany,
+  isCandidateAdminUser,
+  syncUserOnDepartmentLeadChange,
+} from '../utils/departmentSync';
 
 const router = express.Router();
 
@@ -174,7 +179,7 @@ router.get('/', requirePermission(Permission.READ_DEPARTMENT), async (req: Reque
       Department.find(query)
         .populate('companyId', 'name companyId')
         .populate('parentDepartmentId', 'name')
-        .populate('contactUserId', 'firstName lastName email phone')
+        .populate('contactUserId', 'firstName lastName email phone isActive departmentIds departmentId')
         .sort(sortObj)
         .limit(listAll === 'true' ? 1000 : Number(limit))
         .skip(listAll === 'true' ? 0 : (Number(page) - 1) * Number(limit)),
@@ -183,41 +188,48 @@ router.get('/', requirePermission(Permission.READ_DEPARTMENT), async (req: Reque
 
     const deptIds = departments.map(d => d._id);
 
-    // Parallelize administrative data fetching
-    const [adminRoles, userCounts, admins] = await Promise.all([
-      // 1. Fetch relevant admin roles
-      Role.find({
-        $and: [
-          {
-            $or: [
-              { companyId: targetCompanyId },
-              { companyId: null },
-              { isSystem: true }
-            ]
-          },
-          {
-            $or: [
-              { 
-                'permissions.module': 'DEPARTMENTS', 
-                'permissions.actions': { $in: ['update', 'all', 'manage', 'assign'] } 
-              },
-              { level: { $lte: 3 } },
-              { name: { $regex: /admin|head|manager|supervisor|administrator|coordinator/i } }
-            ]
-          }
-        ]
-      }).select('_id name'),
+    const userCountMatch: any = {
+      isActive: true,
+      $or: [
+        { departmentId: { $in: deptIds } },
+        { departmentIds: { $in: deptIds } }
+      ]
+    };
+    if (targetCompanyId) {
+      userCountMatch.companyId = new mongoose.Types.ObjectId(targetCompanyId.toString());
+    }
 
-      // 2. Optimized User Counts: Only for visible departments
-      User.aggregate([
-        { 
-          $match: { 
-            $or: [
-              { departmentId: { $in: deptIds } },
-              { departmentIds: { $in: deptIds } }
-            ]
-          } 
+    const adminsQuery: any = {
+      isActive: true,
+      $and: [
+        {
+          $or: [
+            { departmentId: { $in: deptIds } },
+            { departmentIds: { $in: deptIds } }
+          ]
         },
+        {
+          $or: [
+            { customRoleId: { $exists: true } },
+            { role: { $exists: true } },
+            { level: { $lte: 3 } },
+            { designations: { $exists: true, $ne: [] } }
+          ]
+        }
+      ]
+    };
+    if (targetCompanyId) {
+      adminsQuery.companyId = targetCompanyId;
+    }
+
+    // Parallelize administrative data fetching
+    const [roleData, userCounts, admins] = await Promise.all([
+      // 1. Fetch relevant admin roles
+      getAdminRolesForCompany(targetCompanyId as string | undefined),
+
+      // 2. Optimized User Counts: Only active users for visible departments
+      User.aggregate([
+        { $match: userCountMatch },
         {
           $project: {
             allDepts: {
@@ -233,74 +245,23 @@ router.get('/', requirePermission(Permission.READ_DEPARTMENT), async (req: Reque
         { $group: { _id: "$allDepts", count: { $sum: 1 } } }
       ]),
 
-      // 3. Fetch admins only for these departments
-      User.find({
-        $and: [
-          {
-            $or: [
-              { departmentId: { $in: deptIds } },
-              { departmentIds: { $in: deptIds } }
-            ]
-          },
-          {
-            $or: [
-              { customRoleId: { $exists: true } },
-              { role: { $exists: true } }
-            ]
-          }
-        ]
-      }).select('firstName lastName email phone departmentId departmentIds customRoleId role')
+      // 3. Fetch active admins only for these departments
+      User.find(adminsQuery).select(
+        'firstName lastName email phone departmentId departmentIds customRoleId role level designations isSuperAdmin'
+      )
     ]);
 
-    const adminRoleIds = adminRoles.map(r => r._id.toString());
-    const adminRoleNames = adminRoles.map(r => r.name);
-    const adminRoleStrings = [
-      ...adminRoleNames, 
-      'DEPARTMENT_ADMIN', 'SUB_DEPARTMENT_ADMIN', 
-      'DEPARTMENT ADMIN', 'SUB DEPARTMENT ADMIN',
-      'DEPARTMENT ADMINISTRATOR', 'SUB DEPARTMENT ADMINISTRATOR',
-      'Department Administrator', 'Sub Department Administrator',
-      'ADMINISTRATOR', 'Administrator', 'Company Administrator', 'COMPANY ADMINISTRATOR',
-      'Company Admin', 'COMPANY ADMIN', 'MANAGER', 'Manager'
-    ];
-
-    const filteredAdmins = admins.filter(a => 
-      (a.customRoleId && adminRoleIds.includes(a.customRoleId.toString())) ||
-      (a.role && adminRoleStrings.includes(a.role))
+    const { adminRoleIdSet, adminRoleStrings, roleLevelMap } = roleData;
+    const filteredAdmins = admins.filter(a =>
+      isCandidateAdminUser(a, adminRoleIdSet, adminRoleStrings)
     );
 
     const departmentsWithHead = departments.map(d => {
       const deptObj: any = (d as any).toObject();
-      const admin = filteredAdmins.find(a => 
-        (a.departmentId && a.departmentId.toString() === d._id.toString()) ||
-        (a.departmentIds && Array.isArray(a.departmentIds) && a.departmentIds.some(id => id.toString() === d._id.toString()))
-      );
-      
       const countInfo = userCounts.find(c => c._id?.toString() === d._id.toString());
       deptObj.userCount = countInfo ? countInfo.count : 0;
-      
-      if (admin) {
-        const fullName = `${admin.firstName} ${admin.lastName}`;
-        deptObj.head = fullName;
-        deptObj.headName = fullName;
-        deptObj.headEmail = admin.email;
-        deptObj.headPhone = admin.phone;
-        deptObj.contactPerson = fullName;
-        deptObj.contactEmail = admin.email;
-        deptObj.contactPhone = admin.phone;
-      } else if (d.contactUserId) {
-        const contactUser: any = d.contactUserId;
-        const fullName = contactUser.firstName ? `${contactUser.firstName} ${contactUser.lastName || ''}`.trim() : 'Unknown User';
-        deptObj.head = fullName;
-        deptObj.headName = fullName;
-        deptObj.headEmail = contactUser.email;
-        deptObj.headPhone = contactUser.phone;
-        deptObj.contactPerson = fullName;
-        deptObj.contactEmail = contactUser.email;
-        deptObj.contactPhone = contactUser.phone;
-      }
-      
-      return deptObj;
+
+      return applyResolvedHeadToDepartmentObj(deptObj, d, filteredAdmins, roleLevelMap);
     });
 
     res.json({
@@ -368,9 +329,9 @@ router.post('/', requirePermission(Permission.CREATE_DEPARTMENT), async (req: Re
       });
     }
 
-    // Validate and normalize contact phone if provided
+    // Validate and normalize contact phone if provided without a linked contactUserId
     let normalizedContactPhone = contactPhone;
-    if (contactPhone) {
+    if (!contactUserId && contactPhone) {
       const { validateTelephone, normalizeTelephone } = await import('../utils/phoneUtils');
       if (!validateTelephone(contactPhone)) {
         return res.status(400).json({
@@ -415,9 +376,9 @@ router.post('/', requirePermission(Permission.CREATE_DEPARTMENT), async (req: Re
       descriptionHi: descriptionHi || undefined,
       descriptionOr: descriptionOr || undefined,
       descriptionMr: descriptionMr || undefined,
-      contactPerson,
-      contactEmail,
-      contactPhone: normalizedContactPhone,
+      contactPerson: contactUserId ? undefined : contactPerson,
+      contactEmail: contactUserId ? undefined : contactEmail,
+      contactPhone: contactUserId ? undefined : normalizedContactPhone,
       parentDepartmentId: parentDepartmentId || null,
       contactUserId: contactUserId || null,
       ...(normalizedDisplayOrder !== undefined ? { displayOrder: normalizedDisplayOrder } : {})
@@ -431,33 +392,22 @@ router.post('/', requirePermission(Permission.CREATE_DEPARTMENT), async (req: Re
       { departmentName: department.name }
     );
 
+    let finalDepartment: any = department;
     if (contactUserId) {
-       const UserModel = (await import('../models/User')).default;
-       const userDoc = await UserModel.findById(contactUserId);
-       if (userDoc) {
-          const deptId = department._id;
-          let updated = false;
-          
-          if (!userDoc.departmentId) {
-             userDoc.departmentId = deptId;
-             updated = true;
-          }
-          if (!userDoc.departmentIds) userDoc.departmentIds = [];
-          if (!userDoc.departmentIds.some(id => id.toString() === deptId.toString())) {
-             userDoc.departmentIds.push(deptId);
-             updated = true;
-          }
-          
-          if (updated) {
-             await userDoc.save();
-          }
-       }
+      const syncedDept = await syncUserOnDepartmentLeadChange({
+        departmentId: department._id,
+        previousContactUserId: null,
+        nextContactUserId: contactUserId,
+      });
+      if (syncedDept) {
+        finalDepartment = syncedDept;
+      }
     }
 
     res.status(201).json({
       success: true,
       message: 'Department created successfully',
-      data: { department }
+      data: { department: finalDepartment }
     });
   } catch (error: any) {
     console.error('Create department error:', error);
@@ -482,55 +432,47 @@ router.get('/:id', requirePermission(Permission.READ_DEPARTMENT), async (req: Re
     const user = req.user!;
     const department = await Department.findById(req.params.id)
       .populate('companyId', 'name companyId')
-      .populate('contactUserId', 'firstName lastName email phone');
+      .populate('contactUserId', 'firstName lastName email phone isActive departmentIds departmentId');
 
     if (!department) {
       res.status(404).json({ success: false, message: 'Department not found' });
       return;
     }
 
-    if (!user.isSuperAdmin && department.companyId._id.toString() !== user.companyId?.toString()) {
+    const deptCompanyId = (department.companyId as any)?._id
+      ? (department.companyId as any)._id.toString()
+      : department.companyId?.toString();
+
+    if (!user.isSuperAdmin && deptCompanyId !== user.companyId?.toString()) {
       res.status(403).json({ success: false, message: 'Access denied' });
       return;
     }
 
-    const RoleModel = (await import('../models/Role')).default;
-    const adminRoles = await RoleModel.find({
-      $and: [
-        { $or: [{ companyId: department.companyId._id }, { companyId: null }, { isSystem: true }] },
-        { $or: [{ 'permissions.module': 'DEPARTMENTS', 'permissions.actions': { $in: ['update', 'all', 'manage', 'assign'] } }, { level: { $lte: 3 } }, { name: { $regex: /admin|head|manager|supervisor|administrator|coordinator/i } }] }
-      ]
-    }).select('_id name');
-    const adminRoleIds = adminRoles.map(r => r._id);
-    const adminRoleNames = adminRoles.map(r => r.name);
+    const [{ adminRoleIdSet, adminRoleStrings, roleLevelMap }, candidateAdmins] = await Promise.all([
+      getAdminRolesForCompany(deptCompanyId),
+      User.find({
+        companyId: deptCompanyId,
+        isActive: true,
+        $and: [
+          { $or: [{ departmentId: department._id }, { departmentIds: department._id }] },
+          {
+            $or: [
+              { customRoleId: { $exists: true } },
+              { role: { $exists: true } },
+              { level: { $lte: 3 } },
+              { designations: { $exists: true, $ne: [] } }
+            ]
+          }
+        ]
+      }).select('firstName lastName email phone departmentId departmentIds customRoleId role level designations isSuperAdmin')
+    ]);
 
-    const adminRoleStrings = [
-      ...adminRoleNames, 
-      'DEPARTMENT_ADMIN', 'SUB_DEPARTMENT_ADMIN', 'DEPARTMENT ADMIN', 'SUB DEPARTMENT ADMIN',
-      'DEPARTMENT ADMINISTRATOR', 'SUB DEPARTMENT ADMINISTRATOR', 'Department Administrator', 'Sub Department Administrator',
-      'ADMINISTRATOR', 'Administrator', 'Company Administrator', 'COMPANY ADMINISTRATOR',
-      'Company Admin', 'COMPANY ADMIN', 'MANAGER', 'Manager'
-    ];
-
-    const UserModel = (await import('../models/User')).default;
-    const admin = await UserModel.findOne({
-      companyId: department.companyId._id,
-      $and: [
-        { $or: [{ departmentId: department._id }, { departmentIds: department._id }] },
-        { $or: [{ customRoleId: { $in: adminRoleIds } }, { role: { $in: adminRoleStrings } }] }
-      ]
-    }).select('firstName lastName email phone');
+    const filteredAdmins = candidateAdmins.filter(a =>
+      isCandidateAdminUser(a, adminRoleIdSet, adminRoleStrings)
+    );
 
     const deptObj: any = department.toObject();
-    if (admin) {
-      const fullName = `${admin.firstName} ${admin.lastName}`;
-      deptObj.head = fullName;
-      deptObj.headEmail = admin.email;
-      deptObj.headPhone = admin.phone;
-      deptObj.contactPerson = fullName;
-      deptObj.contactEmail = admin.email;
-      deptObj.contactPhone = admin.phone;
-    }
+    applyResolvedHeadToDepartmentObj(deptObj, department, filteredAdmins, roleLevelMap);
 
     res.json({ success: true, data: { department: deptObj } });
   } catch (error: any) {
@@ -576,9 +518,21 @@ router.put('/:id', requirePermission(Permission.UPDATE_DEPARTMENT), async (req: 
       }
     }
 
+    const previousContactUserId = existingDepartment.contactUserId
+      ? existingDepartment.contactUserId.toString()
+      : null;
+    const hasContactUserIdField = Object.prototype.hasOwnProperty.call(req.body, 'contactUserId');
+
     const updateData = { ...req.body };
     if (updateData.contactUserId === "") updateData.contactUserId = null;
     if (updateData.parentDepartmentId === "") updateData.parentDepartmentId = null;
+
+    if (hasContactUserIdField) {
+      // Never trust stale client contact strings when contactUserId is explicitly set or cleared
+      delete updateData.contactPerson;
+      delete updateData.contactEmail;
+      delete updateData.contactPhone;
+    }
 
     if (Object.prototype.hasOwnProperty.call(updateData, 'displayOrder')) {
       updateData.displayOrder = normalizeDisplayOrder(updateData.displayOrder);
@@ -586,9 +540,21 @@ router.put('/:id', requirePermission(Permission.UPDATE_DEPARTMENT), async (req: 
 
     const department = await Department.findByIdAndUpdate(req.params.id, updateData, { new: true, runValidators: true });
 
-    await logUserAction(req, AuditAction.UPDATE, 'Department', department!._id.toString(), { updates: req.body });
+    let finalDepartment: any = department;
+    if (department && hasContactUserIdField) {
+      const syncedDept = await syncUserOnDepartmentLeadChange({
+        departmentId: department._id,
+        previousContactUserId,
+        nextContactUserId: updateData.contactUserId ?? null,
+      });
+      if (syncedDept) {
+        finalDepartment = syncedDept;
+      }
+    }
 
-    res.json({ success: true, message: 'Department updated successfully', data: { department } });
+    await logUserAction(req, AuditAction.UPDATE, 'Department', finalDepartment!._id.toString(), { updates: req.body });
+
+    res.json({ success: true, message: 'Department updated successfully', data: { department: finalDepartment } });
   } catch (error: any) {
     res.status(500).json({ success: false, message: 'Failed to update department', error: error.message });
   }

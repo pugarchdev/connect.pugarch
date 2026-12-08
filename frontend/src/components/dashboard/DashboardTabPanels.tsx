@@ -2177,8 +2177,8 @@ export function DashboardTabPanels(props: DashboardTabPanelsProps) {
                                   (dept, index) => {
                                     const isMain = !dept.parentDepartmentId;
                                     const userCount =
-                                      dept.userCount ||
-                                      deptUserCounts[dept._id] ||
+                                      dept.userCount ??
+                                      deptUserCounts[dept._id] ??
                                       0;
                                     const parentName = (() => {
                                       if (
@@ -2299,24 +2299,23 @@ export function DashboardTabPanels(props: DashboardTabPanelsProps) {
                                         <td className="px-4 py-4 text-center">
                                           <div className="inline-flex items-center justify-center">
                                             <button
-                                              className={`min-w-[32px] h-8 px-2 rounded-xl flex items-center justify-center text-xs font-black transition-all shadow-sm border ${
+                                              type="button"
+                                              className={`min-w-[32px] h-8 px-2 rounded-xl flex items-center justify-center text-xs font-black transition-all shadow-sm border cursor-pointer hover:scale-105 active:scale-95 ${
                                                 userCount > 0
-                                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 hover:scale-105 active:scale-95"
-                                                  : "bg-slate-50 text-slate-400 border-slate-200"
+                                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                                                  : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-700 hover:border-slate-300"
                                               }`}
                                               onClick={() => {
-                                                if (userCount > 0) {
-                                                  setSelectedDeptForUsers({
-                                                    id: dept._id,
-                                                    name: dept.name,
-                                                  });
-                                                  setShowDeptUsersDialog(true);
-                                                }
+                                                setSelectedDeptForUsers({
+                                                  id: dept._id,
+                                                  name: dept.name,
+                                                });
+                                                setShowDeptUsersDialog(true);
                                               }}
                                               title={
                                                 userCount > 0
-                                                  ? "Click to view personnel"
-                                                  : "No users assigned"
+                                                  ? "Click to view or manage personnel"
+                                                  : "No users assigned — click to assign personnel"
                                               }
                                             >
                                               <Users
@@ -2391,26 +2390,37 @@ export function DashboardTabPanels(props: DashboardTabPanelsProps) {
 
                                         {/* Head / Contact */}
                                         <td className="px-4 py-4 whitespace-normal break-words">
-                                          <div className="flex flex-col gap-1 min-w-[120px]">
-                                            <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-tight">
-                                              <UserIcon className="w-3 h-3 text-slate-400 shrink-0" />
-                                              {dept.head ||
-                                                dept.headName ||
-                                                dept.contactPerson || (
-                                                  <span className="text-slate-300 font-medium">
-                                                    Not assigned
-                                                  </span>
+                                          {(() => {
+                                            const headDisplay = (
+                                              dept.head ||
+                                              dept.headName ||
+                                              dept.contactPerson ||
+                                              ""
+                                            ).trim();
+                                            const headEmailDisplay = (
+                                              dept.headEmail ||
+                                              dept.contactEmail ||
+                                              ""
+                                            ).trim();
+                                            return (
+                                              <div className="flex flex-col gap-1 min-w-[120px]">
+                                                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5 uppercase tracking-tight">
+                                                  <UserIcon className="w-3 h-3 text-slate-400 shrink-0" />
+                                                  {headDisplay || (
+                                                    <span className="text-slate-400 font-medium normal-case">
+                                                      Not assigned
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                {headDisplay && headEmailDisplay && (
+                                                  <div className="text-[14px] text-indigo-500 flex items-center gap-1.5 font-bold hover:underline cursor-pointer transition-colors px-1 break-all">
+                                                    <Mail className="w-3 h-3 text-indigo-300 shrink-0" />
+                                                    {headEmailDisplay}
+                                                  </div>
                                                 )}
-                                            </div>
-                                            {(dept.headEmail ||
-                                              dept.contactEmail) && (
-                                              <div className="text-[14px] text-indigo-500 flex items-center gap-1.5 font-bold hover:underline cursor-pointer transition-colors px-1 break-all">
-                                                <Mail className="w-3 h-3 text-indigo-300 shrink-0" />
-                                                {dept.headEmail ||
-                                                  dept.contactEmail}
                                               </div>
-                                            )}
-                                          </div>
+                                            );
+                                          })()}
                                         </td>
 
                                         {/* Status */}
