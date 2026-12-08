@@ -234,20 +234,7 @@
             "label": "Washroom",
             "visible": "${data.show_washroom}",
             "init-value": "ALL",
-            "data-source": "${data.washrooms}",
-            "on-select-action": {
-              "name": "data_exchange",
-              "payload": {
-                "event": "filter_changed",
-                "portal_key": "${data.portal_key}",
-                "company_id": "${form.company_id}",
-                "fallback_company_id": "${data.company_id}",
-                "report_type": "${form.report_type_override}",
-                "fallback_report_type": "${data.report_type}",
-                "zone_id": "${form.zone_id}",
-                "washroom_id": "${form.washroom_id}"
-              }
-            }
+            "data-source": "${data.washrooms}"
           },
           {
             "type": "Dropdown",

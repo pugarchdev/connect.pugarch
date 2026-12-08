@@ -65,12 +65,15 @@ function encryptFlowResponse(response: Record<string, any>, aesKey: Buffer, iv: 
 
 let cachedPrivateKeys: { entries: ConfiguredFlowKeyEntry[]; expiresAt: number } | null = null;
 const KEY_CACHE_TTL_MS = 60 * 1000;
-const FLOW_CTX_REDIS_TTL_S = 300;
-const FLOW_FLT_REDIS_TTL_S = 120;
+const FLOW_CTX_REDIS_TTL_S = 600;
+const FLOW_FLT_REDIS_TTL_S = 600;
+const REDIS_WRITE_TIMEOUT_MS = 1500;
 const L1_CACHE_TTL_MS = 120 * 1000;
 const L1_CACHE_MAX_SIZE = 500;
 const ctxL1Cache = new Map<string, { data: ExternalUserContextResult; expiresAt: number }>();
 const fltL1Cache = new Map<string, { data: ExternalFilterOption[]; expiresAt: number }>();
+const inflightCtxRequests = new Map<string, Promise<ExternalUserContextResult>>();
+const inflightFltRequests = new Map<string, Promise<ExternalFilterOption[]>>();
 
 const EMPTY_REPORTS_FALLBACK = [{ id: 'none', title: 'No Reports Available' }];
 const EMPTY_COMPANIES_FALLBACK = [{ id: 'none', title: 'No Organization Found' }];
@@ -84,6 +87,24 @@ function setBoundedL1<T>(cache: Map<string, { data: T; expiresAt: number }>, key
   cache.set(key, { data, expiresAt: now + L1_CACHE_TTL_MS });
 }
 
+async function writeRedisWithTimeout(
+  key: string,
+  ttlSeconds: number,
+  value: string,
+  timeoutMs = REDIS_WRITE_TIMEOUT_MS
+): Promise<void> {
+  const redis = getRedisClient();
+  if (!redis || !isRedisConnected()) return;
+  try {
+    await Promise.race([
+      redis.setex(key, ttlSeconds, value),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  } catch {
+    // ignore Redis write error
+  }
+}
+
 export async function primeFlowContextCache(
   portalKey: ExternalPortalKey,
   phone: string,
@@ -91,14 +112,7 @@ export async function primeFlowContextCache(
 ): Promise<void> {
   const cacheKey = `wa_flow_ctx:${portalKey}:${phone}`;
   setBoundedL1(ctxL1Cache, cacheKey, ctx);
-  const redis = getRedisClient();
-  if (redis && isRedisConnected()) {
-    try {
-      await redis.setex(cacheKey, FLOW_CTX_REDIS_TTL_S, JSON.stringify(ctx));
-    } catch {
-      // ignore Redis prime error
-    }
-  }
+  await writeRedisWithTimeout(cacheKey, FLOW_CTX_REDIS_TTL_S, JSON.stringify(ctx));
 }
 
 async function getConfiguredFlowEntries(): Promise<ConfiguredFlowKeyEntry[]> {
@@ -157,24 +171,51 @@ export async function getCachedUserContext(
   if (l1 && l1.expiresAt > Date.now()) {
     return l1.data;
   }
-  const redis = getRedisClient();
-  if (redis && isRedisConnected()) {
-    try {
-      const hit = await redis.get(cacheKey);
-      if (hit) {
-        const parsed = JSON.parse(hit) as ExternalUserContextResult;
-        setBoundedL1(ctxL1Cache, cacheKey, parsed);
-        return parsed;
+  const existing = inflightCtxRequests.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const redis = getRedisClient();
+    if (redis && isRedisConnected()) {
+      try {
+        const hit = await redis.get(cacheKey);
+        if (hit) {
+          const parsed = JSON.parse(hit) as ExternalUserContextResult;
+          setBoundedL1(ctxL1Cache, cacheKey, parsed);
+          return parsed;
+        }
+      } catch {
+        // ignore cache error
       }
-    } catch {
-      // ignore cache error
     }
+    const fresh = await lookupExternalUserContext(portalKey, phone);
+    if (fresh.found) {
+      await primeFlowContextCache(portalKey, phone, fresh);
+    }
+    return fresh;
+  })();
+
+  inflightCtxRequests.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inflightCtxRequests.delete(cacheKey);
   }
-  const fresh = await lookupExternalUserContext(portalKey, phone);
-  if (fresh.found) {
-    void primeFlowContextCache(portalKey, phone, fresh);
-  }
-  return fresh;
+}
+
+function buildFilterCacheKey(
+  portalKey: ExternalPortalKey,
+  companyId: string,
+  phone: string,
+  filterKey: string,
+  selectedFilters: Record<string, unknown> = {}
+): string {
+  const rawZ = String(selectedFilters.type_id || 'ALL').trim();
+  const z = rawZ.toUpperCase() === 'ALL' ? 'ALL' : rawZ;
+  const rawW = String(selectedFilters.location_id || 'ALL').trim();
+  const w = rawW.toUpperCase() === 'ALL' ? 'ALL' : rawW;
+  // Include phone in cache key because filter options are role-scoped per user on Saafai/FSM
+  return `wa_flow_flt:${portalKey}:${companyId}:${phone}:${filterKey}:${z}:${w}`;
 }
 
 async function getCachedFilterOptions(
@@ -184,33 +225,64 @@ async function getCachedFilterOptions(
   filterKey: string,
   selectedFilters: Record<string, unknown>
 ): Promise<ExternalFilterOption[]> {
-  const z = String(selectedFilters.type_id || 'ALL');
-  const w = String(selectedFilters.location_id || 'ALL');
-  // Include phone in cache key because filter options are role-scoped per user on Saafai/FSM
-  const cacheKey = `wa_flow_flt:${portalKey}:${companyId}:${phone}:${filterKey}:${z}:${w}`;
+  const cacheKey = buildFilterCacheKey(portalKey, companyId, phone, filterKey, selectedFilters);
   const l1 = fltL1Cache.get(cacheKey);
   if (l1 && l1.expiresAt > Date.now()) {
     return l1.data;
   }
-  const redis = getRedisClient();
-  if (redis && isRedisConnected()) {
-    try {
-      const hit = await redis.get(cacheKey);
-      if (hit) {
-        const parsed = JSON.parse(hit) as ExternalFilterOption[];
-        setBoundedL1(fltL1Cache, cacheKey, parsed);
-        return parsed;
+  const existing = inflightFltRequests.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const redis = getRedisClient();
+    if (redis && isRedisConnected()) {
+      try {
+        const hit = await redis.get(cacheKey);
+        if (hit) {
+          const parsed = JSON.parse(hit) as ExternalFilterOption[];
+          setBoundedL1(fltL1Cache, cacheKey, parsed);
+          return parsed;
+        }
+      } catch {
+        // ignore cache error
       }
-    } catch {
-      // ignore cache error
     }
+    const fresh = await lookupExternalFilterOptions(portalKey, phone, companyId, filterKey, selectedFilters);
+    setBoundedL1(fltL1Cache, cacheKey, fresh);
+    await writeRedisWithTimeout(cacheKey, FLOW_FLT_REDIS_TTL_S, JSON.stringify(fresh));
+    return fresh;
+  })();
+
+  inflightFltRequests.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inflightFltRequests.delete(cacheKey);
   }
-  const fresh = await lookupExternalFilterOptions(portalKey, phone, companyId, filterKey, selectedFilters);
-  setBoundedL1(fltL1Cache, cacheKey, fresh);
-  if (redis && isRedisConnected()) {
-    void redis.setex(cacheKey, FLOW_FLT_REDIS_TTL_S, JSON.stringify(fresh)).catch(() => {});
-  }
-  return fresh;
+}
+
+export async function prewarmCompanyFilters(
+  portalKey: ExternalPortalKey,
+  phone: string,
+  comp?: ExternalPortalCompany
+): Promise<void> {
+  if (!comp?.companyId) return;
+  const roleUpper = String(comp.role || '').toUpperCase();
+  const isCleaner = roleUpper.includes('CLEANER');
+  const keysToWarm = isCleaner ? ['location_id'] : ['type_id', 'location_id', 'cleaner_id'];
+
+  await Promise.allSettled(
+    keysToWarm.map(async (filterKey) => {
+      const embedded = comp.filterOptions?.[filterKey];
+      if (Array.isArray(embedded) && embedded.length > 0) {
+        const cacheKey = buildFilterCacheKey(portalKey, comp.companyId, phone, filterKey, {});
+        setBoundedL1(fltL1Cache, cacheKey, embedded);
+        await writeRedisWithTimeout(cacheKey, FLOW_FLT_REDIS_TTL_S, JSON.stringify(embedded));
+        return;
+      }
+      await getCachedFilterOptions(portalKey, phone, comp.companyId, filterKey, {});
+    })
+  );
 }
 
 function parseFlowToken(flowToken?: string): { portalKey: ExternalPortalKey; phone: string } {
@@ -303,7 +375,7 @@ async function buildFilterScreenData(params: {
   const hasFilterDefs = extraFilters.length > 0;
 
   const showZone = !isCleaner && (!hasFilterDefs || extraFilters.includes('type_id'));
-  const showWashroom = !isCleaner && (!hasFilterDefs || extraFilters.includes('location_id'));
+  const wantsWashroom = !hasFilterDefs || extraFilters.includes('location_id');
   const showCleaner = !isCleaner && (!hasFilterDefs || extraFilters.includes('cleaner_id'));
   const showReviewStatus = !hasFilterDefs || extraFilters.includes('review_filter');
 
@@ -322,7 +394,7 @@ async function buildFilterScreenData(params: {
           ? Promise.resolve(comp.filterOptions.type_id)
           : getCachedFilterOptions(portalKey, phone, comp.companyId, 'type_id', {}))
       : Promise.resolve([]),
-    showWashroom
+    wantsWashroom
       ? (!zoneFilterObj.type_id && comp.filterOptions?.location_id?.length
           ? Promise.resolve(comp.filterOptions.location_id)
           : getCachedFilterOptions(portalKey, phone, comp.companyId, 'location_id', zoneFilterObj))
@@ -333,6 +405,10 @@ async function buildFilterScreenData(params: {
           : getCachedFilterOptions(portalKey, phone, comp.companyId, 'cleaner_id', washroomFilterObj))
       : Promise.resolve([]),
   ]);
+  const nonAllWashrooms = washroomsRaw.filter(
+    (o) => String(o?.id ?? '').trim().toUpperCase() !== 'ALL'
+  );
+  const showWashroom = wantsWashroom && (!isCleaner || nonAllWashrooms.length > 1);
   const reviewRaw = comp.filterOptions?.review_filter || [];
 
   const parsedReports = toDropdownItems(
@@ -460,7 +536,7 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
         : data.report_type || data.fallback_report_type || comp.reports?.[0]?.reportKey;
     const report = comp.reports?.find((r) => r.reportKey === reportKey) || comp.reports?.[0];
 
-    const filterData = await buildFilterScreenData({
+    const filterDataPromise = buildFilterScreenData({
       portalKey,
       phone,
       comp,
@@ -471,6 +547,12 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
       showReportPicker: isSingleScreen,
       singleScreen: isSingleScreen,
     });
+    const shouldPrewarmAll =
+      screen === 'SELECT_CONTEXT' || data.event === 'company_changed';
+    const [filterData] = await Promise.all([
+      filterDataPromise,
+      shouldPrewarmAll ? prewarmCompanyFilters(portalKey, phone, comp) : Promise.resolve(),
+    ]);
 
     const responsePayload = {
       version: '3.0',
@@ -533,15 +615,18 @@ export async function buildInitialFlowScreen(
   }
 
   const firstComp = ctx.companies[0];
-  const filterData = await buildFilterScreenData({
-    portalKey,
-    phone,
-    comp: firstComp,
-    allCompanies: ctx.companies,
-    report: firstComp.reports?.[0],
-    showReportPicker: true,
-    singleScreen: true,
-  });
+  const [filterData] = await Promise.all([
+    buildFilterScreenData({
+      portalKey,
+      phone,
+      comp: firstComp,
+      allCompanies: ctx.companies,
+      report: firstComp.reports?.[0],
+      showReportPicker: true,
+      singleScreen: true,
+    }),
+    prewarmCompanyFilters(portalKey, phone, firstComp),
+  ]);
   return {
     screen: 'SELECT_FILTERS',
     data: filterData,

@@ -24,6 +24,7 @@ import { UserSession, updateSession } from './sessionService';
 import {
   buildInitialFlowScreen,
   getCachedUserContext,
+  prewarmCompanyFilters,
   primeFlowContextCache,
 } from './whatsappFlowService';
 
@@ -367,6 +368,8 @@ export async function handleExternalReportGreetingExtension(
   // Pre-warm L1 + Redis cache in parallel with session update & message send
   const sessionUpdatePromise = updateSession(session);
   const primePromises = foundPortals.map((p) => primeFlowContextCache(p.portalKey, from, p));
+  const softPrewarm = (promise: Promise<unknown>, maxMs = 2000) =>
+    Promise.race([promise.catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, maxMs))]);
 
   const portalStep = getStep(flow, 'portal_prompt');
   const singleStep = getStep(flow, 'single_portal_prompt');
@@ -407,9 +410,15 @@ export async function handleExternalReportGreetingExtension(
       try {
         const singleScreen = Boolean(flowCfg.singleScreen);
         const initialScreen = await buildInitialFlowScreen(p.portalKey, from, p, { singleScreen });
+        // For 2-screen Flow or multi-company, pre-warm unfiltered lists in parallel alongside sendWhatsAppFlow
+        const filterPrewarmPromise =
+          !singleScreen || p.companies.length > 1
+            ? softPrewarm(prewarmCompanyFilters(p.portalKey, from, comp))
+            : Promise.resolve();
         await Promise.all([
           sessionUpdatePromise,
           ...primePromises,
+          filterPrewarmPromise,
           sendWhatsAppFlow(
             company,
             from,
@@ -435,6 +444,7 @@ export async function handleExternalReportGreetingExtension(
     await Promise.all([
       sessionUpdatePromise,
       ...primePromises,
+      softPrewarm(prewarmCompanyFilters(p.portalKey, from, comp)),
       sendWhatsAppButtons(
         company,
         from,
@@ -474,6 +484,11 @@ export async function handleExternalReportGreetingExtension(
   await Promise.all([
     sessionUpdatePromise,
     ...primePromises,
+    softPrewarm(
+      Promise.allSettled(
+        foundPortals.map((p) => prewarmCompanyFilters(p.portalKey, from, p.companies?.[0]))
+      )
+    ),
     sendWhatsAppButtons(
       company,
       from,
@@ -878,11 +893,19 @@ export async function handleExternalReportInteraction(
         }
         const singleScreen = Boolean(flowCfg.singleScreen);
         const primePromise = portal?.found ? primeFlowContextCache(portalKey, from, portal) : Promise.resolve();
+        const filterPrewarmPromise =
+          portal?.found && (!singleScreen || portal.companies.length > 1)
+            ? Promise.race([
+                prewarmCompanyFilters(portalKey, from, portal.companies?.[0]).catch(() => {}),
+                new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+              ])
+            : Promise.resolve();
         const initialScreen = portal?.found
           ? await buildInitialFlowScreen(portalKey, from, portal, { singleScreen })
           : undefined;
         await Promise.all([
           primePromise,
+          filterPrewarmPromise,
           sendWhatsAppFlow(
             company,
             from,
