@@ -3631,8 +3631,11 @@ export async function processWhatsAppMessage(
     return;
   }
 
-  // ── 3b. Handle PugArch Saafai/FSM external report interactions ───────────
-  if (await handleExternalReportInteraction(company, from, buttonId, rawInput, session)) {
+  // ── 3b. Handle PugArch Saafai/FSM external report interactions (only when reports flow is active) ──
+  if (
+    session.data?.flowId === PUGARCH_EXTERNAL_REPORT_FLOW_ID &&
+    (await handleExternalReportInteraction(company, from, buttonId, rawInput, session))
+  ) {
     return;
   }
 
@@ -3784,9 +3787,6 @@ async function handleGreeting(
     session,
     consentJustGranted,
   );
-  if (isPugarchCompany(company)) {
-    await handleExternalReportGreetingExtension(company, from, session);
-  }
 }
 
 /**

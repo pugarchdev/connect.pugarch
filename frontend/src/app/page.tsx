@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import toast from "react-hot-toast";
 import { validatePhoneNumber, validatePassword } from "@/lib/utils/phoneUtils";
 import LoadingSpinner from "@/components/ui/LoadingSpinner";
+import ThreeBackground from "@/components/auth/ThreeBackground";
 import {
   Shield,
   TrendingUp,
@@ -30,8 +31,25 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [cardTilt, setCardTilt] = useState({ rotateX: 0, rotateY: 0, glowX: 50, glowY: 50 });
   const { login, user, loading: authLoading } = useAuth();
   const router = useRouter();
+
+  const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    setCardTilt({
+      rotateX: (0.5 - y) * 3,
+      rotateY: (x - 0.5) * 3,
+      glowX: x * 100,
+      glowY: y * 100,
+    });
+  };
+
+  const handleCardMouseLeave = () => {
+    setCardTilt({ rotateX: 0, rotateY: 0, glowX: 50, glowY: 50 });
+  };
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -95,8 +113,9 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen w-full flex flex-col lg:flex-row overflow-hidden bg-slate-50">
       <div className="hidden lg:flex lg:w-1/2 flex-col relative bg-[#0b1120] overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,rgba(2,175,241,0.25)_0%,transparent_55%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_70%_75%,rgba(14,165,233,0.18)_0%,transparent_55%)]" />
+        <ThreeBackground className="absolute inset-0 z-0" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,rgba(2,175,241,0.22)_0%,transparent_55%)] pointer-events-none" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_70%_75%,rgba(14,165,233,0.16)_0%,transparent_55%)] pointer-events-none" />
         <div
           className="absolute inset-0 opacity-[0.04]"
           style={{
@@ -170,10 +189,10 @@ export default function LoginPage() {
             ].map((item, i) => (
               <div
                 key={i}
-                className="flex items-center gap-4 p-5 rounded-2xl bg-white/[0.04] border border-white/[0.06] hover:bg-white/[0.08] transition-all duration-300 backdrop-blur-sm group cursor-pointer hover:border-white/10"
+                className="flex items-center gap-4 p-5 rounded-2xl bg-white/[0.04] border border-white/[0.06] hover:bg-white/[0.09] hover:-translate-y-1 hover:shadow-lg hover:shadow-sky-500/10 transition-all duration-300 backdrop-blur-md group cursor-pointer hover:border-sky-400/30"
               >
                 <div
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${item.color} group-hover:scale-110 transition-transform`}
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${item.color} group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300`}
                 >
                   {item.icon}
                 </div>
@@ -232,10 +251,25 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <div className="relative group">
-            <div className="absolute -inset-1 bg-gradient-to-r from-sky-500 to-cyan-500 rounded-[32px] blur-xl opacity-20 group-hover:opacity-30 transition-all duration-1000" />
+          <div
+            className="relative group"
+            style={{ perspective: "1000px" }}
+            onMouseMove={handleCardMouseMove}
+            onMouseLeave={handleCardMouseLeave}
+          >
+            <div
+              className="absolute -inset-1 bg-gradient-to-r from-sky-500 to-cyan-500 rounded-[32px] blur-xl opacity-20 group-hover:opacity-35 transition-all duration-700"
+              style={{
+                background: `radial-gradient(circle at ${cardTilt.glowX}% ${cardTilt.glowY}%, rgba(14,165,233,0.45), rgba(6,182,212,0.2), transparent 70%)`,
+              }}
+            />
 
-            <div className="relative bg-white border border-slate-200 rounded-3xl sm:rounded-[32px] shadow-[0_32px_80px_-16px_rgba(0,0,0,0.1)] overflow-hidden">
+            <div
+              className="relative bg-white/95 backdrop-blur-sm border border-slate-200 rounded-3xl sm:rounded-[32px] shadow-[0_32px_80px_-16px_rgba(0,0,0,0.1)] overflow-hidden transition-transform duration-200 ease-out"
+              style={{
+                transform: `rotateX(${cardTilt.rotateX}deg) rotateY(${cardTilt.rotateY}deg)`,
+              }}
+            >
               <div className="absolute top-0 left-0 bg-slate-900 px-6 py-2 rounded-br-2xl flex items-center gap-2">
                 <div className="w-1.5 h-1.5 bg-sky-500 rounded-full animate-pulse" />
                 <span className="text-[15px] font-black text-white uppercase tracking-widest whitespace-nowrap">
@@ -334,7 +368,7 @@ export default function LoginPage() {
                   <Button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-14 bg-slate-900 hover:bg-black text-white font-black rounded-2xl shadow-xl shadow-slate-900/10 active:scale-[0.98] transition-all text-xs uppercase tracking-[0.2em] relative overflow-hidden group/btn"
+                    className="w-full h-14 bg-slate-900 hover:bg-sky-600 text-white font-black rounded-2xl shadow-xl shadow-slate-900/10 hover:shadow-sky-500/25 hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-300 text-xs uppercase tracking-[0.2em] relative overflow-hidden group/btn"
                   >
                     {loading ? (
                       <div className="flex items-center gap-2">
