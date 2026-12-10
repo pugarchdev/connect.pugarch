@@ -11,7 +11,8 @@ import {
   triggerGrievanceEvent,
 } from '../services/grievanceTemplateTriggerService';
 import { getHierarchicalDepartmentAdmins } from '../services/notificationService';
-import { notifyCompanyAdmins } from '../services/inAppNotificationService';
+import { notifyCompanyAdmins, notifyUser } from '../services/inAppNotificationService';
+import { GrievanceStatus } from '../config/constants';
 import {
   verifyVoiceHubSignature,
   type VoiceHubCallbackBody,
@@ -126,6 +127,95 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
       });
       await grievance.save();
       return res.status(200).json({ ok: true, action: 'VOICE_CALL_MISSED', callId });
+    }
+
+    // Handle citizen feedback / reopen on RESOLVED status-change voice calls
+    const isResolvedStatusCall =
+      isCitizenCall &&
+      metadata.event === 'GRIEVANCE_STATUS_CHANGED' &&
+      String(metadata.status || '').toUpperCase() === 'RESOLVED';
+
+    if (
+      isCitizenCall &&
+      (body.actionKey === 'citizen_feedback_satisfied' ||
+        (isResolvedStatusCall && digitPressed === '1' && actionType !== 'WHATSAPP_DISPATCH'))
+    ) {
+      grievance.timeline.push({
+        action: 'CITIZEN_FEEDBACK_SATISFIED',
+        details: {
+          voiceHubDedupKey: dedupKey,
+          recipientRole,
+          callId,
+          digitPressed,
+          actionKey: body.actionKey || 'citizen_feedback_satisfied',
+        },
+        timestamp: new Date(),
+      });
+      await grievance.save();
+
+      return res.status(200).json({
+        ok: true,
+        action: 'CITIZEN_FEEDBACK_SATISFIED',
+        callId,
+      });
+    }
+
+    if (
+      isCitizenCall &&
+      (body.actionKey === 'citizen_feedback_reopen' ||
+        (isResolvedStatusCall && digitPressed === '2'))
+    ) {
+      const previousStatus = grievance.status;
+      grievance.status = GrievanceStatus.REVERTED;
+      grievance.timeline.push({
+        action: 'CITIZEN_REOPENED_VIA_VOICE',
+        details: {
+          voiceHubDedupKey: dedupKey,
+          recipientRole,
+          callId,
+          digitPressed,
+          actionKey: body.actionKey || 'citizen_feedback_reopen',
+          previousStatus,
+          newStatus: GrievanceStatus.REVERTED,
+        },
+        timestamp: new Date(),
+      });
+      await grievance.save();
+
+      if (grievance.assignedTo) {
+        await notifyUser({
+          userId: grievance.assignedTo,
+          companyId: grievance.companyId,
+          eventType: 'GRIEVANCE_REVERTED',
+          title: 'Grievance Reopened by Citizen (Voice Call)',
+          message: `Citizen was not satisfied and reopened grievance ${grievance.grievanceId} via AI voice call.`,
+          grievanceId: grievance.grievanceId,
+          grievanceObjectId: grievance._id,
+          meta: { previousStatus, newStatus: GrievanceStatus.REVERTED, callId },
+        }).catch((err) =>
+          logger.warn(`[VoiceHubCallback] Failed notifying assigned officer on reopen: ${err?.message}`)
+        );
+      } else if (grievance.companyId) {
+        await notifyCompanyAdmins({
+          companyId: grievance.companyId,
+          eventType: 'GRIEVANCE_REVERTED',
+          title: 'Grievance Reopened by Citizen (Voice Call)',
+          message: `Citizen was not satisfied and reopened grievance ${grievance.grievanceId} via AI voice call.`,
+          grievanceId: grievance.grievanceId,
+          grievanceObjectId: grievance._id,
+          meta: { previousStatus, newStatus: GrievanceStatus.REVERTED, callId },
+        }).catch((err) =>
+          logger.warn(`[VoiceHubCallback] Failed notifying company admins on reopen: ${err?.message}`)
+        );
+      }
+
+      return res.status(200).json({
+        ok: true,
+        action: 'CITIZEN_REOPENED_VIA_VOICE',
+        previousStatus,
+        newStatus: GrievanceStatus.REVERTED,
+        callId,
+      });
     }
 
     // Resolve action type from company's trigger keypad config first, then callback payload, then default digit mapping

@@ -1502,6 +1502,16 @@ router.put('/:id/status', requirePermission(Permission.STATUS_CHANGE_GRIEVANCE, 
         media: newMedia // Pass only the new media to the citizen as proof
       });
 
+      if (status === GrievanceStatus.RESOLVED || status === GrievanceStatus.REJECTED) {
+        const { triggerCitizenGrievanceStatusVoiceCall } = await import('../services/voiceHubService');
+        triggerCitizenGrievanceStatusVoiceCall({
+          grievance,
+          status,
+          departmentName: currDept?.name || grievance.category || 'Department',
+          language: grievance.language,
+        }).catch(err => console.error('⚠️ [VoiceHub] Citizen status voice call failed:', err));
+      }
+
       // Notify Hierarchy (Internal Admins)
       const hierarchyPayload = {
         type: 'grievance' as const,

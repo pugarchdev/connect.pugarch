@@ -9,6 +9,7 @@ import { normalizePhoneNumber } from '../utils/phoneUtils';
 import { triggerGrievanceEvent } from './grievanceTemplateTriggerService';
 import { getHierarchicalDepartmentAdmins } from './notificationService';
 import { notifyCompanyAdmins, notifyDepartmentAdmins, notifyUser } from './inAppNotificationService';
+import { triggerSlaEscalationVoiceCall } from './voiceHubService';
 
 let cronHandle: NodeJS.Timeout | null = null;
 let isJobRunning = false;
@@ -154,6 +155,17 @@ export async function runSlaEscalationScan(): Promise<{
               logger.error(`❌ [SLA Cron] WhatsApp delivery failed for Grievance ${grievance.grievanceId} (Level 1): ${err.message}`);
             });
 
+            // AI Voice Call to assigned officer (Level 1)
+            triggerSlaEscalationVoiceCall({
+              grievance,
+              recipient: assignedUser,
+              level: 1,
+              departmentName,
+              language: grievance.language,
+            }).catch(err => {
+              logger.error(`❌ [SLA Cron] Voice call failed for Grievance ${grievance.grievanceId} (Level 1): ${err.message}`);
+            });
+
             stats.level1Sent++;
             logger.info(`📢 [SLA Cron] Level 1 Reminder sent for ${grievance.grievanceId} to ${officerName}`);
           }
@@ -248,6 +260,24 @@ export async function runSlaEscalationScan(): Promise<{
               )
             );
 
+            // AI Voice Calls to assigned officer & hierarchical department heads (Level 2)
+            const level2VoiceRecipients = [assignedUser, ...hierarchyAdmins].filter(
+              (u: any, idx: number, arr: any[]) =>
+                u?.phone &&
+                arr.findIndex((other: any) => normalizePhoneNumber(other?.phone) === normalizePhoneNumber(u.phone)) === idx
+            );
+            await Promise.allSettled(
+              level2VoiceRecipients.map((recipient: any) =>
+                triggerSlaEscalationVoiceCall({
+                  grievance,
+                  recipient,
+                  level: 2,
+                  departmentName,
+                  language: grievance.language,
+                })
+              )
+            );
+
             stats.level2Sent++;
             logger.info(`🚨 [SLA Cron] Level 2 Reminder sent for ${grievance.grievanceId} to ${officerName} & Dept Head`);
           }
@@ -291,6 +321,27 @@ export async function runSlaEscalationScan(): Promise<{
                 grievanceObjectId: grievance._id,
                 meta: { officerName, reminderCount, daysUnresolved: Math.floor(hoursSinceCreated / 24) }
               });
+
+              // AI Voice Calls to Company Admins / Collector (Level 3)
+              const companyAdmins = await User.find({
+                companyId,
+                isActive: true,
+                phone: { $exists: true, $ne: '' },
+                role: { $in: ['COMPANY_ADMIN', 'ADMIN', 'SUPER_ADMIN'] },
+              })
+                .select('_id firstName lastName phone')
+                .lean();
+              await Promise.allSettled(
+                companyAdmins.map((adminUser: any) =>
+                  triggerSlaEscalationVoiceCall({
+                    grievance,
+                    recipient: adminUser,
+                    level: 3,
+                    departmentName,
+                    language: grievance.language,
+                  })
+                )
+              );
 
               stats.level3Escalated++;
               logger.warn(`⚖️ [SLA Cron] Grievance ${grievance.grievanceId} escalated to Collector (Defaulter: ${officerName})`);

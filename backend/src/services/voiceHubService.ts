@@ -78,6 +78,15 @@ interface DispatchVoiceHubCallInput {
   variables: Record<string, string | number | boolean>;
   metadata: Record<string, unknown>;
   logContext: string;
+  useFallbackMessage?: boolean;
+  dtmfActionsOverride?: Array<{
+    digit: string;
+    label: string;
+    actionType: string;
+    actionKey: string;
+    spokenReply: string;
+    fireWebhook: boolean;
+  }>;
 }
 
 export function toE164IndianPhone(rawPhone?: string | null): string | null {
@@ -121,6 +130,7 @@ async function resolveTenantVoiceCall(params: {
   requestedLanguage?: string;
   fallbackMessage: string;
   variables: Record<string, string | number | boolean>;
+  useFallbackMessage?: boolean;
 }): Promise<TenantVoiceResolution> {
   const rawRequestedLang = String(params.requestedLanguage || '').toLowerCase();
   const baseLang = rawRequestedLang === 'hi' ? 'hi' : 'en';
@@ -220,8 +230,9 @@ async function resolveTenantVoiceCall(params: {
   const ttsLanguage =
     effectiveLang === 'hi' ? 'hi-IN' : voiceConfig.defaultLanguage || 'en-IN';
 
-  const template =
-    effectiveLang === 'hi' && triggerConfig.scripts?.hi?.trim()
+  const template = params.useFallbackMessage
+    ? params.fallbackMessage
+    : effectiveLang === 'hi' && triggerConfig.scripts?.hi?.trim()
       ? triggerConfig.scripts.hi
       : triggerConfig.scripts?.en || params.fallbackMessage;
 
@@ -309,12 +320,18 @@ async function dispatchVoiceHubCall(
     requestedLanguage: input.requestedLanguage,
     fallbackMessage: input.fallbackMessage,
     variables: input.variables,
+    useFallbackMessage: input.useFallbackMessage,
   });
 
   if (!tenant.allowed) {
     logger.info(`[VoiceHub] Skipped (${input.logContext}): ${tenant.reason}`);
     return { ok: false, skipped: true, reason: tenant.reason };
   }
+
+  const effectiveDtmfActions =
+    input.dtmfActionsOverride && input.dtmfActionsOverride.length > 0
+      ? input.dtmfActionsOverride
+      : tenant.dtmfActions;
 
   const timeoutMs = platformConfig.timeoutMs;
 
@@ -327,7 +344,7 @@ async function dispatchVoiceHubCall(
           ? { message: tenant.message, language: tenant.ttsLanguage }
           : {}),
         ...(tenant.voice ? { voice: tenant.voice } : {}),
-        ...(tenant.dtmfActions.length > 0 ? { dtmf_actions: tenant.dtmfActions } : {}),
+        ...(effectiveDtmfActions.length > 0 ? { dtmf_actions: effectiveDtmfActions } : {}),
         reference_id: input.referenceId,
         ...(callbackUrl ? { callback_url: callbackUrl } : {}),
         idempotency_key: input.idempotencyKey,
@@ -410,6 +427,169 @@ export async function triggerCitizenGrievanceVoiceCall(
       companyId,
     },
     logContext: `role=CITIZEN grievance=${grievanceCode}`,
+  });
+}
+
+/**
+ * Triggers the AI status-update voice call to the citizen when a grievance is RESOLVED or REJECTED.
+ */
+export async function triggerCitizenGrievanceStatusVoiceCall(params: {
+  grievance: any;
+  status: string;
+  departmentName?: string;
+  language?: string;
+}): Promise<{ ok: boolean; skipped?: boolean; callId?: string; reason?: string }> {
+  const grievance = params.grievance;
+  const grievanceObjectId = String(grievance?._id || grievance?.id || '');
+  const grievanceCode = String(grievance?.grievanceId || grievanceObjectId || 'New');
+  const citizenName = grievance?.citizenName || 'Citizen';
+  const departmentName = params.departmentName || grievance?.category || 'Department';
+  const companyId = grievance?.companyId ? String(grievance.companyId) : undefined;
+  const requestedLanguage = params.language || grievance?.language;
+  const isHindi = String(requestedLanguage || '').toLowerCase() === 'hi';
+  const normalizedStatus = String(params.status || '').toUpperCase();
+  const isResolved = normalizedStatus === 'RESOLVED';
+
+  const fallbackMessage = isHindi
+    ? isResolved
+      ? `नमस्ते ${citizenName}। आपकी शिकायत क्रमांक ${grievanceCode} का समाधान कर दिया गया है। यदि आप संतुष्ट हैं तो 1 दबाएं। यदि आप असंतुष्ट हैं और शिकायत दोबारा खोलना चाहते हैं तो 2 दबाएं। व्हाट्सएप पर विवरण देखने के लिए 3 दबाएं। यह संदेश दोबारा सुनने के लिए 9 दबाएं।`
+      : `नमस्ते ${citizenName}। आपकी शिकायत क्रमांक ${grievanceCode} को अस्वीकार कर दिया गया है। व्हाट्सएप पर विवरण देखने के लिए 1 दबाएं। यह संदेश दोबारा सुनने के लिए 9 दबाएं।`
+    : isResolved
+      ? `Hello ${citizenName}. Your grievance ID ${grievanceCode} has been resolved. Press 1 if you are satisfied. Press 2 if you are not satisfied and want to reopen the grievance. Press 3 to receive the details on WhatsApp. Press 9 to listen to this message again.`
+      : `Hello ${citizenName}. Your grievance ID ${grievanceCode} has been rejected. Press 1 to receive the details on WhatsApp. Press 9 to listen to this message again.`;
+
+  const dtmfActionsOverride = isResolved
+    ? [
+        {
+          digit: '1',
+          label: 'Satisfied',
+          actionType: 'CALLBACK_WEBHOOK',
+          actionKey: 'citizen_feedback_satisfied',
+          spokenReply: isHindi
+            ? 'आपकी प्रतिक्रिया के लिए धन्यवाद। हमें खुशी है कि आपकी शिकायत का समाधान हो गया।'
+            : 'Thank you for your feedback. We are glad your grievance was resolved.',
+          fireWebhook: true,
+        },
+        {
+          digit: '2',
+          label: 'Not Satisfied / Reopen',
+          actionType: 'CALLBACK_WEBHOOK',
+          actionKey: 'citizen_feedback_reopen',
+          spokenReply: isHindi
+            ? 'आपका अनुरोध दर्ज कर लिया गया है और आपकी शिकायत को समीक्षा के लिए फिर से खोल दिया गया है।'
+            : 'Your request has been recorded and your grievance has been reopened for review.',
+          fireWebhook: true,
+        },
+        {
+          digit: '3',
+          label: 'Send Status on WhatsApp',
+          actionType: 'WHATSAPP_DISPATCH',
+          actionKey: 'citizen_send_status_whatsapp',
+          spokenReply: isHindi
+            ? 'धन्यवाद। आपकी शिकायत की स्थिति आपके व्हाट्सएप पर भेज दी गई है।'
+            : 'Thank you. Your grievance status has been sent to your WhatsApp.',
+          fireWebhook: true,
+        },
+        {
+          digit: '9',
+          label: 'Repeat Message',
+          actionType: 'REPEAT',
+          actionKey: 'repeat_message',
+          spokenReply: isHindi ? 'संदेश दोबारा सुनाया जा रहा है।' : 'Repeating the message.',
+          fireWebhook: false,
+        },
+      ]
+    : undefined;
+
+  return dispatchVoiceHubCall({
+    companyId,
+    triggerKey: 'citizen_grievance_created',
+    rawPhone: grievance?.citizenPhone || grievance?.citizenWhatsApp,
+    requestedLanguage,
+    fallbackMessage,
+    useFallbackMessage: true,
+    dtmfActionsOverride,
+    referenceId: grievanceObjectId || grievanceCode,
+    idempotencyKey: `sahaj:grv:citizen-status:${grievanceObjectId || grievanceCode}:${normalizedStatus}`,
+    variables: {
+      citizenName,
+      grievanceCode,
+      departmentName,
+      status: normalizedStatus,
+    },
+    metadata: {
+      recipientRole: 'CITIZEN',
+      event: 'GRIEVANCE_STATUS_CHANGED',
+      status: normalizedStatus,
+      grievanceObjectId: grievanceObjectId || undefined,
+      grievanceId: grievanceCode,
+      companyId,
+    },
+    logContext: `role=CITIZEN status=${normalizedStatus} grievance=${grievanceCode}`,
+  });
+}
+
+/**
+ * Triggers an SLA escalation/reminder AI voice call to the assigned officer, department head, or company admin.
+ */
+export async function triggerSlaEscalationVoiceCall(params: {
+  grievance: any;
+  recipient: { _id?: any; id?: any; firstName?: string; lastName?: string; phone?: string };
+  level: 1 | 2 | 3;
+  departmentName?: string;
+  language?: string;
+}): Promise<{ ok: boolean; skipped?: boolean; callId?: string; reason?: string }> {
+  const grievance = params.grievance;
+  const grievanceObjectId = String(grievance?._id || grievance?.id || '');
+  const grievanceCode = String(grievance?.grievanceId || grievanceObjectId || 'New');
+  const recipientName =
+    `${params.recipient?.firstName || ''} ${params.recipient?.lastName || ''}`.trim() || 'Officer';
+  const departmentName = params.departmentName || grievance?.category || 'Department';
+  const companyId = grievance?.companyId ? String(grievance.companyId) : undefined;
+  const requestedLanguage = params.language || grievance?.language;
+  const isHindi = String(requestedLanguage || '').toLowerCase() === 'hi';
+
+  const fallbackMessage = isHindi
+    ? params.level === 1
+      ? `नमस्ते ${recipientName}। एसएलए चेतावनी: ${departmentName} विभाग की शिकायत क्रमांक ${grievanceCode} की समय-सीमा समाप्त हो गई है। कृपया तुरंत जांच कर समाधान करें। व्हाट्सएप पर विवरण पाने के लिए 1 दबाएं। दोबारा सुनने के लिए 9 दबाएं।`
+      : params.level === 2
+        ? `नमस्ते ${recipientName}। एस्केलेशन अलर्ट: शिकायत क्रमांक ${grievanceCode} पहले रिमाइंडर के बाद भी लंबित है और इसे उच्च अधिकारी को भेजा गया है। व्हाट्सएप पर विवरण पाने के लिए 1 दबाएं। दोबारा सुनने के लिए 9 दबाएं।`
+        : `नमस्ते ${recipientName}। गंभीर डिफॉल्टर अलर्ट: शिकायत क्रमांक ${grievanceCode} कई रिमाइंडर के बाद भी अनसुलझी है। कृपया तत्काल हस्तक्षेप करें। व्हाट्सएप पर विवरण पाने के लिए 1 दबाएं। दोबारा सुनने के लिए 9 दबाएं।`
+    : params.level === 1
+      ? `Hello ${recipientName}. SLA alert: Grievance ID ${grievanceCode} in ${departmentName} has exceeded its resolution deadline. Please review and resolve urgently. Press 1 to receive the details on WhatsApp. Press 9 to listen again.`
+      : params.level === 2
+        ? `Hello ${recipientName}. Escalation alert: Grievance ID ${grievanceCode} in ${departmentName} remains unresolved after the first reminder and has been escalated. Press 1 to receive the details on WhatsApp. Press 9 to listen again.`
+        : `Hello ${recipientName}. Critical defaulter alert: Grievance ID ${grievanceCode} in ${departmentName} is still unresolved after multiple reminders. Immediate intervention is required. Press 1 to receive the details on WhatsApp. Press 9 to listen again.`;
+
+  const recipientId = String(
+    params.recipient?._id || params.recipient?.id || params.recipient?.phone || 'officer'
+  );
+
+  return dispatchVoiceHubCall({
+    companyId,
+    triggerKey: 'officer_grievance_alert',
+    rawPhone: params.recipient?.phone,
+    requestedLanguage,
+    fallbackMessage,
+    useFallbackMessage: true,
+    referenceId: grievanceObjectId || grievanceCode,
+    idempotencyKey: `sahaj:grv:sla-l${params.level}:${grievanceObjectId || grievanceCode}:${recipientId}`,
+    variables: {
+      adminName: recipientName,
+      departmentName,
+      grievanceCode,
+      escalationLevel: params.level,
+    },
+    metadata: {
+      recipientRole: 'OFFICER',
+      event: 'SLA_ESCALATION',
+      escalationLevel: params.level,
+      adminUserId: params.recipient?._id ? String(params.recipient._id) : undefined,
+      grievanceObjectId: grievanceObjectId || undefined,
+      grievanceId: grievanceCode,
+      companyId,
+    },
+    logContext: `role=OFFICER slaLevel=${params.level} grievance=${grievanceCode}`,
   });
 }
 
