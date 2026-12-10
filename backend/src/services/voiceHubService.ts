@@ -501,6 +501,8 @@ export async function triggerCitizenGrievanceStatusVoiceCall(params: {
       ]
     : undefined;
 
+  const cycleKey = Array.isArray(grievance?.timeline) ? grievance.timeline.length : Date.now();
+
   return dispatchVoiceHubCall({
     companyId,
     triggerKey: 'citizen_grievance_created',
@@ -510,7 +512,7 @@ export async function triggerCitizenGrievanceStatusVoiceCall(params: {
     useFallbackMessage: true,
     dtmfActionsOverride,
     referenceId: grievanceObjectId || grievanceCode,
-    idempotencyKey: `sahaj:grv:citizen-status:${grievanceObjectId || grievanceCode}:${normalizedStatus}`,
+    idempotencyKey: `sahaj:grv:citizen-status:${grievanceObjectId || grievanceCode}:${normalizedStatus}:${cycleKey}`,
     variables: {
       citizenName,
       grievanceCode,

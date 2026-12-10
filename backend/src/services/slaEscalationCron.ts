@@ -327,7 +327,10 @@ export async function runSlaEscalationScan(): Promise<{
                 companyId,
                 isActive: true,
                 phone: { $exists: true, $ne: '' },
-                role: { $in: ['COMPANY_ADMIN', 'ADMIN', 'SUPER_ADMIN'] },
+                $or: [
+                  { isSuperAdmin: true },
+                  { role: { $in: ['COMPANY_ADMIN', 'ADMIN', 'SUPER_ADMIN'] } },
+                ],
               })
                 .select('_id firstName lastName phone')
                 .lean();

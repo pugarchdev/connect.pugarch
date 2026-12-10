@@ -56,7 +56,7 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
     !isSuperAdmin(user) &&
     (user?.level === 1 ||
       (user?.role || "").toString().toLowerCase().includes("company"));
-  const creatorLevel = (user as any)?.level || 4;
+  const creatorLevel = (user as any)?.level ?? 4;
   const [loading, setLoading] = useState(false);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [allDepartments, setAllDepartments] = useState<Department[]>([]);
@@ -462,7 +462,7 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
             )}
 
             {/* Department Hierarchy Toggle - Restricted for Dept Admins */}
-            {(user?.level || 4) <= 1 ? (
+            {(user?.level ?? 4) <= 1 ? (
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/60 mb-4">
                 <Label className="text-[14px] font-black uppercase tracking-widest text-slate-500 mb-2.5 block text-center">Department Structure</Label>
                 <div className="grid grid-cols-2 gap-2">
@@ -513,7 +513,7 @@ const CreateDepartmentDialog: React.FC<CreateDepartmentDialogProps> = ({
                 <Label htmlFor="parentDepartmentId" className="text-[14px] font-black uppercase tracking-widest text-slate-500 mb-1.5 block">
                   Select Main Department *
                 </Label>
-                {(user?.level || 4) <= 1 ? (
+                {(user?.level ?? 4) <= 1 ? (
                   <SearchableSelect
                     options={allDepartments
                       .filter((d) => {
