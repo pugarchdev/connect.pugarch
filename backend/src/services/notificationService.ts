@@ -1525,25 +1525,29 @@ export async function notifyDepartmentAdminOnCreation(
             notificationTasks.push(whatsappTask);
           }
 
-          // 📞 AI Voice Call (Direct department admin only, independent of WhatsApp opt-in)
+          // 📞 AI Voice Call (Direct department admin only, independent of WhatsApp opt-in, delayed by 2 minutes)
           if (data.type === "grievance" && isDirectAdmin) {
             const voiceTask = (async () => {
               const fullData = await populateNotificationData(notificationData);
-              const { triggerGrievanceVoiceCall } = await import(
-                "./voiceHubService"
-              );
-              await triggerGrievanceVoiceCall({
-                grievance: grievanceObj,
-                admin: user,
-                departmentName: fullData.departmentName,
-                subDepartmentName: fullData.subDepartmentName,
-                language: data.language,
-              }).catch((voiceErr) =>
-                logger.error(
-                  "⚠️ [VoiceHub] Grievance voice call failed:",
-                  voiceErr,
-                ),
-              );
+              const OFFICER_VOICE_CALL_DELAY_MS = 2 * 60 * 1000;
+              setTimeout(() => {
+                import("./voiceHubService")
+                  .then(({ triggerGrievanceVoiceCall }) =>
+                    triggerGrievanceVoiceCall({
+                      grievance: grievanceObj,
+                      admin: user,
+                      departmentName: fullData.departmentName,
+                      subDepartmentName: fullData.subDepartmentName,
+                      language: data.language,
+                    })
+                  )
+                  .catch((voiceErr) =>
+                    logger.error(
+                      "⚠️ [VoiceHub] Delayed grievance voice call failed:",
+                      voiceErr,
+                    ),
+                  );
+              }, OFFICER_VOICE_CALL_DELAY_MS);
             })();
             notificationTasks.push(voiceTask);
           }

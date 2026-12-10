@@ -2968,6 +2968,32 @@ export class DynamicFlowEngine {
       }
     }
 
+    // ✅ FALLBACK: Main Menu button (e.g. from grievance/appointment success screen)
+    if (
+      normalizedButtonId === "main_menu" ||
+      normalizedButtonId.startsWith("main_menu_") ||
+      normalizedButtonId === "btn_main_menu" ||
+      normalizedButtonId.includes("main_menu")
+    ) {
+      const lang = this.session.language || "en";
+      const flowId = this.session.data.flowId;
+      const menuStep =
+        this.flow.steps.find((s) => s.stepId === `main_menu_${lang}`) ||
+        this.flow.steps.find((s) => s.stepId === "main_menu") ||
+        this.flow.steps.find((s) => s.stepId?.startsWith("main_menu"));
+      const menuTarget =
+        menuStep?.stepId ||
+        (this.flow as any).settings?.commands?.menu?.navigateTo ||
+        this.flow.startStepId;
+
+      if (menuTarget) {
+        this.session.data = { flowId, language: lang };
+        await updateSession(this.session);
+        await this.executeStep(menuTarget);
+        return;
+      }
+    }
+
     // ❌ No routing found
     console.error(
       `❌ No routing found for button ${buttonId} in step ${this.session.data.currentStepId}`,

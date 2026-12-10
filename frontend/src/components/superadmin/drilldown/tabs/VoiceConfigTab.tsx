@@ -695,6 +695,10 @@ export default function VoiceConfigTab({ companyId }: VoiceConfigTabProps) {
               </Button>
             </div>
 
+            <div className="rounded-lg bg-sky-50/80 border border-sky-200/80 px-3 py-2 text-[11px] text-sky-900 leading-relaxed">
+              <span className="font-semibold">Single Source of Truth:</span> These per-company keypad rules are sent to Voice Hub on every call and override Voice Hub&apos;s defaults. For <span className="font-semibold">Resolved</span> status calls, Sahaj automatically uses <span className="font-mono font-semibold">1</span> = Satisfied, <span className="font-mono font-semibold">2</span> = Reopen Grievance, <span className="font-mono font-semibold">3</span> = WhatsApp Details, and <span className="font-mono font-semibold">9</span> = Repeat.
+            </div>
+
             <div className="space-y-3">
               {trigger.keypadActions.map((rule, idx) => (
                 <div
