@@ -65,7 +65,7 @@ type NavItem = {
 };
 
 const desktopTriggerClass =
-  "w-full justify-center group-hover:justify-start h-9 px-0 group-hover:px-3.5 rounded-xl data-[state=active]:bg-slate-900 data-[state=active]:text-white hover:bg-slate-100 transition-all duration-200 relative overflow-hidden group/item";
+  "w-full justify-center group-hover:justify-start h-[30px] px-0 group-hover:px-3 rounded-lg data-[state=active]:bg-slate-900 data-[state=active]:text-white hover:bg-slate-100 transition-all duration-200 relative overflow-hidden group/item";
 
 const mobileButtonClass =
   "w-full justify-start text-xs font-bold uppercase tracking-wide h-11 rounded-xl transition-all duration-200";
@@ -185,14 +185,14 @@ export function DashboardNavigation({
         value={item.value}
         className={cn(
           getDesktopToneClass(item),
-          "relative overflow-hidden group/item h-9"
+          "relative overflow-hidden group/item h-[30px] shrink-0"
         )}
       >
         <div className="absolute inset-y-0 left-0 w-1 bg-indigo-500 transform -translate-x-full group-hover/item:translate-x-0 transition-transform duration-300 z-10" />
         {showItemLoader ? (
-          <Loader2 className="w-5 h-5 shrink-0 animate-spin text-indigo-400 relative z-20" />
+          <Loader2 className="w-4 h-4 shrink-0 animate-spin text-indigo-400 relative z-20" />
         ) : (
-          <Icon className="w-5 h-5 shrink-0 transition-transform group-hover/item:scale-110 relative z-20" />
+          <Icon className="w-4 h-4 shrink-0 transition-transform group-hover/item:scale-110 relative z-20" />
         )}
         <span
           className={cn(
@@ -231,15 +231,15 @@ export function DashboardNavigation({
   return (
     <>
       <div className="hidden md:block w-[72px] shrink-0">
-        <aside className="fixed top-[84px] left-4 lg:left-8 xl:left-[max(3rem,calc(50%-960px+3rem))] z-30 w-[72px] hover:w-[260px] transition-[width] duration-300 ease-out group/sidebar">
-        <div className="group w-full h-full rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-sm shadow-sm overflow-hidden flex flex-col transition-all duration-300 ease-out">
-          <div className="p-2 border-b border-slate-100">
+        <aside className="fixed top-[74px] left-4 lg:left-8 xl:left-[max(3rem,calc(50%-960px+3rem))] z-30 w-[72px] hover:w-[260px] max-h-[calc(100vh-84px)] transition-[width] duration-300 ease-out group/sidebar flex flex-col">
+        <div className="group w-full max-h-[calc(100vh-84px)] rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-sm shadow-sm overflow-hidden flex flex-col transition-all duration-300 ease-out">
+          <div className="p-1.5 border-b border-slate-100 shrink-0">
             <Button
               onClick={onRefresh}
               variant="ghost"
               size="sm"
               disabled={refreshing}
-              className="w-full justify-center group-hover:justify-start h-10 px-0 group-hover:px-4 rounded-xl text-slate-500 hover:text-slate-900 font-black text-[14px] uppercase tracking-widest transition-all"
+              className="w-full justify-center group-hover:justify-start h-8 px-0 group-hover:px-3 rounded-lg text-slate-500 hover:text-slate-900 font-black text-[12px] uppercase tracking-widest transition-all"
             >
               <RefreshCw
                 className={cn("w-4 h-4 shrink-0", refreshing && "animate-spin")}
@@ -249,17 +249,17 @@ export function DashboardNavigation({
               </span>
             </Button>
           </div>
-          <TabsList className="h-auto bg-transparent p-2 flex flex-col gap-1">
+          <TabsList className="h-auto bg-transparent p-1.5 flex flex-col items-stretch justify-start gap-0.5 flex-1 min-h-0 overflow-y-auto no-scrollbar">
             {mainItems.map(renderDesktopItem)}
             {configurationItems.map(renderDesktopItem)}
           </TabsList>
           
           {/* Sidebar Profile Footer */}
-          <div className="mt-auto border-t border-slate-100 p-2 space-y-1">
+          <div className="mt-auto border-t border-slate-100 p-1.5 shrink-0">
             <button
               onClick={onProfileClick}
               className={cn(
-                "w-full h-10 rounded-xl flex items-center justify-center group-hover:justify-start px-0 group-hover:px-3 transition-all duration-300",
+                "w-full h-9 rounded-lg flex items-center justify-center group-hover:justify-start px-0 group-hover:px-2.5 transition-all duration-300",
                 activeTab === "profile" 
                   ? "bg-indigo-600 text-white shadow-lg shadow-indigo-950/20" 
                   : "text-slate-500 hover:bg-slate-100"
