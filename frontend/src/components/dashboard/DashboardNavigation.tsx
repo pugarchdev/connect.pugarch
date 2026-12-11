@@ -230,7 +230,8 @@ export function DashboardNavigation({
 
   return (
     <>
-      <aside className="hidden md:block sticky top-[84px] self-start z-30 w-[72px] hover:w-[260px] transition-[width] duration-300 ease-out group/sidebar">
+      <div className="hidden md:block w-[72px] shrink-0">
+        <aside className="fixed top-[84px] left-4 lg:left-8 xl:left-[max(3rem,calc(50%-960px+3rem))] z-30 w-[72px] hover:w-[260px] transition-[width] duration-300 ease-out group/sidebar">
         <div className="group w-full h-full rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-sm shadow-sm overflow-hidden flex flex-col transition-all duration-300 ease-out">
           <div className="p-2 border-b border-slate-100">
             <Button
@@ -279,7 +280,8 @@ export function DashboardNavigation({
             </button>
           </div>
         </div>
-      </aside>
+        </aside>
+      </div>
 
       {isMobileTabMenuOpen && (
         <div className="md:hidden fixed inset-0 z-[70]">
