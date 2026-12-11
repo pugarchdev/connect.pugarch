@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   Shield,
   Plus,
@@ -730,9 +731,9 @@ const RoleManagement: React.FC<RoleManagementProps> = ({ companyId }) => {
       )}
 
       {/* Create/Edit Form Modal */}
-      {showForm && (
+      {showForm && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 max-h-[95vh] sm:max-h-none flex flex-col">
+          <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 max-h-[90vh] flex flex-col">
             {/* Form Header */}
             <div className="bg-slate-900 px-6 py-4 sm:px-8 sm:py-6 flex items-center justify-between border-b border-slate-800 shrink-0">
               <div className="flex items-center gap-3 sm:gap-4">
@@ -972,7 +973,8 @@ const RoleManagement: React.FC<RoleManagementProps> = ({ companyId }) => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
       {/* Role Users Directory Dialog */}
       <Dialog open={showUsersDialog} onOpenChange={setShowUsersDialog}>
