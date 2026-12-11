@@ -23,6 +23,51 @@ const router = express.Router();
 
 type RawBodyRequest = Request & { rawBody?: Buffer };
 
+const VOICE_CONFIG_CACHE_TTL_MS = 60_000;
+const companyVoiceTriggersCache = new Map<
+  string,
+  { triggers: any; expiresAt: number }
+>();
+
+async function getCachedCompanyVoiceTriggers(companyId: any) {
+  const key = String(companyId);
+  const cached = companyVoiceTriggersCache.get(key);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.triggers;
+  }
+  const voiceCfg = await CompanyVoiceConfig.findOne({ companyId })
+    .select('triggers')
+    .lean();
+  const triggers = voiceCfg?.triggers ?? null;
+  companyVoiceTriggersCache.set(key, {
+    triggers,
+    expiresAt: Date.now() + VOICE_CONFIG_CACHE_TTL_MS,
+  });
+  return triggers;
+}
+
+async function pushTimelineEntryAtomic(
+  grievanceId: mongoose.Types.ObjectId,
+  dedupKey: string,
+  entry: Record<string, any>,
+  extraSet?: Record<string, any>
+): Promise<boolean> {
+  const updateOp: Record<string, any> = {
+    $push: { timeline: entry },
+  };
+  if (extraSet && Object.keys(extraSet).length > 0) {
+    updateOp.$set = extraSet;
+  }
+  const result = await Grievance.updateOne(
+    {
+      _id: grievanceId,
+      'timeline.details.voiceHubDedupKey': { $ne: dedupKey },
+    },
+    updateOp
+  );
+  return (result.modifiedCount || 0) > 0;
+}
+
 function extractMediaAttachments(grievance: any) {
   const mediaList = Array.isArray(grievance?.media) ? grievance.media : [];
   return mediaList
@@ -72,7 +117,11 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
       : { grievanceId: grievanceLookupId };
 
     const grievance = await Grievance.findOne(grievanceQuery)
-      .populate('departmentId', 'name')
+      .populate({
+        path: 'departmentId',
+        select: 'name parentDepartmentId',
+        populate: { path: 'parentDepartmentId', select: 'name' },
+      })
       .populate('subDepartmentId', 'name');
 
     if (!grievance) {
@@ -107,12 +156,19 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
       }
     }
 
-    const deptName = (grievance.departmentId as any)?.name || grievance.category || 'Department';
-    const subDeptName = (grievance.subDepartmentId as any)?.name;
+    const populatedDept = grievance.departmentId as any;
+    const deptName =
+      populatedDept?.parentDepartmentId?.name ||
+      populatedDept?.name ||
+      grievance.category ||
+      'Department';
+    const subDeptName =
+      (grievance.subDepartmentId as any)?.name ||
+      (populatedDept?.parentDepartmentId ? populatedDept?.name : undefined);
     const media = extractMediaAttachments(grievance);
 
     if (event === 'call.missed') {
-      grievance.timeline.push({
+      await pushTimelineEntryAtomic(grievance._id, dedupKey, {
         action: 'VOICE_CALL_MISSED',
         details: {
           voiceHubDedupKey: dedupKey,
@@ -125,7 +181,6 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
         performedBy: admin?._id,
         timestamp: new Date(),
       });
-      await grievance.save();
       return res.status(200).json({ ok: true, action: 'VOICE_CALL_MISSED', callId });
     }
 
@@ -222,10 +277,8 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
     let tenantMatchedAction: string | null = null;
     const triggerKey = metadata.triggerKey as VoiceTriggerKey | undefined;
     if (digitPressed && triggerKey && grievance.companyId) {
-      const voiceCfg = await CompanyVoiceConfig.findOne({ companyId: grievance.companyId })
-        .select('triggers')
-        .lean();
-      const triggerRules = voiceCfg?.triggers?.[triggerKey]?.keypadActions;
+      const triggers = await getCachedCompanyVoiceTriggers(grievance.companyId);
+      const triggerRules = triggers?.[triggerKey]?.keypadActions;
       const matched = Array.isArray(triggerRules)
         ? triggerRules.find((r) => r.digit === digitPressed)
         : undefined;
@@ -262,85 +315,82 @@ router.post('/', requireDatabaseConnection, async (req: RawBodyRequest, res: Res
           }
         }
 
-        let statusResult: { success: boolean; error?: string } = { success: false };
-        if (citizenTargetPhone) {
-          statusResult = await triggerCitizenStatusTemplate({
-            companyId: grievance.companyId,
-            citizenPhone: citizenTargetPhone,
-            citizenName: grievance.citizenName || 'Citizen',
-            grievanceId: grievance.grievanceId,
-            departmentName: deptName,
-            subDepartmentName: subDeptName || 'N/A',
-            grievanceSummary: grievance.description,
-            status: grievance.status || 'PENDING',
-            resolvedByName: assignedOfficerName,
-            remarks: `Current status: ${grievance.status || 'PENDING'}`,
-            language: grievance.language,
-            grievance,
-            requireNotificationConsent: false,
-          });
-        }
+        const [statusResult] = await Promise.all([
+          citizenTargetPhone
+            ? triggerCitizenStatusTemplate({
+                companyId: grievance.companyId,
+                citizenPhone: citizenTargetPhone,
+                citizenName: grievance.citizenName || 'Citizen',
+                grievanceId: grievance.grievanceId,
+                departmentName: deptName,
+                subDepartmentName: subDeptName || 'N/A',
+                grievanceSummary: grievance.description,
+                status: grievance.status || 'PENDING',
+                resolvedByName: assignedOfficerName,
+                remarks: `Current status: ${grievance.status || 'PENDING'}`,
+                language: grievance.language,
+                grievance,
+                requireNotificationConsent: false,
+              })
+            : Promise.resolve({ success: false } as { success: boolean; error?: string }),
+          pushTimelineEntryAtomic(grievance._id, dedupKey, {
+            action: 'VOICE_CITIZEN_STATUS_SENT',
+            details: {
+              voiceHubDedupKey: dedupKey,
+              recipientRole,
+              callId,
+              digitPressed,
+              actionKey: body.actionKey,
+            },
+            timestamp: new Date(),
+          }),
+        ]);
 
-        grievance.timeline.push({
+        return res.status(200).json({
+          ok: true,
           action: 'VOICE_CITIZEN_STATUS_SENT',
+          sentWhatsApp: Boolean(citizenTargetPhone && statusResult.success),
+          ...(statusResult.error ? { whatsappError: statusResult.error } : {}),
+          callId,
+        });
+      }
+
+      const targetPhone = admin?.phone || (body.phone ? normalizePhoneNumber(body.phone) : null);
+      const shouldResend = Boolean(targetPhone && actionPayload.resendMedia !== false);
+      const [eventResults] = await Promise.all([
+        shouldResend
+          ? triggerGrievanceEvent({
+              eventKey: 'GRIEVANCE_CREATED',
+              companyId: grievance.companyId,
+              grievance,
+              department: { name: deptName },
+              subDept: subDeptName ? { name: subDeptName } : undefined,
+              recipientPhones: [targetPhone!],
+              admin: admin || undefined,
+              citizenPhone: grievance.citizenPhone,
+              language: grievance.language,
+              media: media.length > 0 ? media : undefined,
+              buttonParam: 'https://sahaj.pugarch.in/',
+            })
+          : Promise.resolve([]),
+        pushTimelineEntryAtomic(grievance._id, dedupKey, {
+          action: 'VOICE_ACKNOWLEDGED',
           details: {
             voiceHubDedupKey: dedupKey,
             recipientRole,
             callId,
             digitPressed,
             actionKey: body.actionKey,
-            sentWhatsApp: Boolean(citizenTargetPhone && statusResult.success),
-            ...(statusResult.error ? { whatsappError: statusResult.error } : {}),
           },
+          performedBy: admin?._id,
           timestamp: new Date(),
-        });
-        await grievance.save();
-
-        return res.status(200).json({
-          ok: true,
-          action: 'VOICE_CITIZEN_STATUS_SENT',
-          sentWhatsApp: Boolean(citizenTargetPhone && statusResult.success),
-          callId,
-        });
-      }
-
-      const targetPhone = admin?.phone || (body.phone ? normalizePhoneNumber(body.phone) : null);
-      let resentWhatsApp = false;
-      if (targetPhone && actionPayload.resendMedia !== false) {
-        const eventResults = await triggerGrievanceEvent({
-          eventKey: 'GRIEVANCE_CREATED',
-          companyId: grievance.companyId,
-          grievance,
-          department: { name: deptName },
-          subDept: subDeptName ? { name: subDeptName } : undefined,
-          recipientPhones: [targetPhone],
-          admin: admin || undefined,
-          citizenPhone: grievance.citizenPhone,
-          language: grievance.language,
-          media: media.length > 0 ? media : undefined,
-          buttonParam: 'https://sahaj.pugarch.in/',
-        });
-        resentWhatsApp =
-          Array.isArray(eventResults) &&
-          eventResults.some(
-            (r: any) => r.status === 'fulfilled' && r.value?.success !== false
-          );
-      }
-
-      grievance.timeline.push({
-        action: 'VOICE_ACKNOWLEDGED',
-        details: {
-          voiceHubDedupKey: dedupKey,
-          recipientRole,
-          callId,
-          digitPressed,
-          actionKey: body.actionKey,
-          resentWhatsApp,
-        },
-        performedBy: admin?._id,
-        timestamp: new Date(),
-      });
-      await grievance.save();
+        }),
+      ]);
+      const resentWhatsApp =
+        Array.isArray(eventResults) &&
+        eventResults.some(
+          (r: any) => r.status === 'fulfilled' && r.value?.success !== false
+        );
 
       return res.status(200).json({ ok: true, action: 'VOICE_ACKNOWLEDGED', resentWhatsApp, callId });
     }

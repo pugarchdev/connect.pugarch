@@ -76,42 +76,70 @@ const PlatformVoiceConfig = mongoose.model<IPlatformVoiceConfig>(
   PlatformVoiceConfigSchema
 );
 
+const PLATFORM_VOICE_CACHE_TTL_MS = 60_000;
+let cachedPlatformVoiceConfig: ResolvedPlatformVoiceConfig | null = null;
+let platformVoiceCacheExpiresAt = 0;
+let inflightPlatformVoiceConfig: Promise<ResolvedPlatformVoiceConfig> | null = null;
+
+export function invalidatePlatformVoiceConfigCache(): void {
+  cachedPlatformVoiceConfig = null;
+  platformVoiceCacheExpiresAt = 0;
+}
+
 /**
  * Resolves effective Voice Hub platform settings.
  * Database settings (configured in SuperAdmin UI) take precedence over .env values.
  */
 export async function getEffectivePlatformVoiceConfig(): Promise<ResolvedPlatformVoiceConfig> {
-  const doc = await PlatformVoiceConfig.findOne({ key: 'default' }).lean();
-
-  const envEnabled = process.env.VOICE_HUB_ENABLED === 'true';
-  const envBaseUrl = (process.env.VOICE_HUB_BASE_URL || '').trim().replace(/\/+$/, '');
-  const envApiKey = (process.env.VOICE_HUB_API_KEY || '').trim();
-  const envCallbackSecret = (process.env.VOICE_HUB_CALLBACK_SECRET || '').trim();
-  const envCallbackUrl = (process.env.VOICE_HUB_CALLBACK_URL || '').trim();
-  const envTimeoutMs = Number(process.env.VOICE_HUB_TIMEOUT_MS || 5000);
-
-  if (!doc) {
-    return {
-      enabled: envEnabled,
-      baseUrl: envBaseUrl,
-      apiKey: envApiKey,
-      callbackSecret: envCallbackSecret,
-      callbackUrl: envCallbackUrl,
-      timeoutMs: Number.isFinite(envTimeoutMs) ? envTimeoutMs : 5000,
-      source: 'env',
-    };
+  if (cachedPlatformVoiceConfig && Date.now() < platformVoiceCacheExpiresAt) {
+    return cachedPlatformVoiceConfig;
+  }
+  if (inflightPlatformVoiceConfig) {
+    return inflightPlatformVoiceConfig;
   }
 
-  const dbTimeout = Number(doc.timeoutMs);
-  return {
-    enabled: Boolean(doc.enabled),
-    baseUrl: (doc.baseUrl || envBaseUrl).trim().replace(/\/+$/, ''),
-    apiKey: (doc.apiKey || envApiKey).trim(),
-    callbackSecret: (doc.callbackSecret || envCallbackSecret).trim(),
-    callbackUrl: (doc.callbackUrl || envCallbackUrl).trim(),
-    timeoutMs: Number.isFinite(dbTimeout) && dbTimeout >= 500 ? dbTimeout : 5000,
-    source: 'database',
-  };
+  inflightPlatformVoiceConfig = (async () => {
+    const doc = await PlatformVoiceConfig.findOne({ key: 'default' }).lean();
+
+    const envEnabled = process.env.VOICE_HUB_ENABLED === 'true';
+    const envBaseUrl = (process.env.VOICE_HUB_BASE_URL || '').trim().replace(/\/+$/, '');
+    const envApiKey = (process.env.VOICE_HUB_API_KEY || '').trim();
+    const envCallbackSecret = (process.env.VOICE_HUB_CALLBACK_SECRET || '').trim();
+    const envCallbackUrl = (process.env.VOICE_HUB_CALLBACK_URL || '').trim();
+    const envTimeoutMs = Number(process.env.VOICE_HUB_TIMEOUT_MS || 5000);
+
+    let resolved: ResolvedPlatformVoiceConfig;
+    if (!doc) {
+      resolved = {
+        enabled: envEnabled,
+        baseUrl: envBaseUrl,
+        apiKey: envApiKey,
+        callbackSecret: envCallbackSecret,
+        callbackUrl: envCallbackUrl,
+        timeoutMs: Number.isFinite(envTimeoutMs) ? envTimeoutMs : 5000,
+        source: 'env',
+      };
+    } else {
+      const dbTimeout = Number(doc.timeoutMs);
+      resolved = {
+        enabled: Boolean(doc.enabled),
+        baseUrl: (doc.baseUrl || envBaseUrl).trim().replace(/\/+$/, ''),
+        apiKey: (doc.apiKey || envApiKey).trim(),
+        callbackSecret: (doc.callbackSecret || envCallbackSecret).trim(),
+        callbackUrl: (doc.callbackUrl || envCallbackUrl).trim(),
+        timeoutMs: Number.isFinite(dbTimeout) && dbTimeout >= 500 ? dbTimeout : 5000,
+        source: 'database',
+      };
+    }
+
+    cachedPlatformVoiceConfig = resolved;
+    platformVoiceCacheExpiresAt = Date.now() + PLATFORM_VOICE_CACHE_TTL_MS;
+    return resolved;
+  })().finally(() => {
+    inflightPlatformVoiceConfig = null;
+  });
+
+  return inflightPlatformVoiceConfig;
 }
 
 export default PlatformVoiceConfig;

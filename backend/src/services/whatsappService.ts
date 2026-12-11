@@ -27,7 +27,7 @@ import { sanitizeText } from '../utils/sanitize';
 
 const graphHttpsAgent = new https.Agent({
   keepAlive: true,
-  maxSockets: 50
+  maxSockets: 256
 });
 
 const whatsappHttpClient = axios.create({
