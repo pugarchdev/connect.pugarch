@@ -10,6 +10,7 @@ import PlatformIntegrationConfig, {
 import {
   ExternalPortalKey,
   generateExternalReport,
+  lookupExternalFilterOptions,
   lookupExternalUserContext,
 } from '../services/externalReportService';
 
@@ -100,7 +101,7 @@ router.put('/:key', async (req: Request, res: Response) => {
           key,
           ...(typeof name === 'string' && name.trim()
             ? {}
-            : { name: key === 'saafai' ? 'Saafai' : key }),
+            : { name: key === 'saafai' ? 'Saafai' : key === 'fsm' ? 'FSM' : key }),
         },
       },
       { upsert: true, new: true }
@@ -205,6 +206,46 @@ router.post('/:key/user-context', async (req: Request, res: Response) => {
   } catch (error: any) {
     const status = error?.response?.status || 502;
     const message = error?.response?.data?.message || error.message || 'User context lookup failed';
+    return res.status(status).json({ success: false, message });
+  }
+});
+
+/**
+ * @route   POST /api/integrations/:key/filter-options
+ * @desc    Proxy cascading filter-options lookup to Saafai or FSM (SuperAdmin only)
+ */
+router.post('/:key/filter-options', async (req: Request, res: Response) => {
+  try {
+    const key = String(req.params.key || '').trim().toLowerCase();
+    if (key !== 'saafai' && key !== 'fsm') {
+      return res.status(400).json({ success: false, message: 'Unsupported integration key' });
+    }
+
+    const { phone, companyId, filterKey, filters } = req.body ?? {};
+    const trimmedPhone = String(phone || '').trim();
+    const trimmedCompanyId = String(companyId || '').trim();
+    const trimmedFilterKey = String(filterKey || '').trim();
+
+    if (!trimmedPhone || !trimmedCompanyId || !trimmedFilterKey) {
+      return res.status(400).json({
+        success: false,
+        message: 'phone, companyId, and filterKey are required',
+      });
+    }
+
+    const options = await lookupExternalFilterOptions(
+      key as ExternalPortalKey,
+      trimmedPhone,
+      trimmedCompanyId,
+      trimmedFilterKey,
+      filters && typeof filters === 'object' && !Array.isArray(filters) ? filters : {},
+      { throwOnError: true }
+    );
+
+    return res.json({ success: true, data: options });
+  } catch (error: any) {
+    const status = error?.response?.status || 502;
+    const message = error?.response?.data?.message || error.message || 'Filter options lookup failed';
     return res.status(status).json({ success: false, message });
   }
 });

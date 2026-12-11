@@ -29,6 +29,7 @@ type CachedWebhookConfig = {
   reportFlowConfig?: {
     enabled?: boolean;
     flowId?: string;
+    flowName?: string;
     flowMode?: 'draft' | 'published';
     singleScreen?: boolean;
   };
@@ -48,6 +49,14 @@ const TENANT_CACHE_TTL_MS = 60 * 1000; // 60 seconds in memory
 const TENANT_REDIS_TTL_S = 60; // 60 seconds in Redis
 const TENANT_CACHE_MAX_SIZE = 500;
 const tenantL1Cache = new Map<string, { data: CachedWebhookTenant; expiresAt: number }>();
+
+export function invalidateTenantL1Cache(phoneNumberId?: string): void {
+  if (phoneNumberId) {
+    tenantL1Cache.delete(phoneNumberId);
+    return;
+  }
+  tenantL1Cache.clear();
+}
 
 function rehydrateTenantIds(tenant: CachedWebhookTenant): CachedWebhookTenant {
   if (tenant?.company?._id && typeof tenant.company._id === 'string' && mongoose.Types.ObjectId.isValid(tenant.company._id)) {
@@ -107,7 +116,7 @@ async function getCachedWebhookTenant(phoneNumberId: string): Promise<CachedWebh
     phoneNumberId,
     isActive: true
   })
-    .select('appSecret webhookSecret companyId phoneNumberId businessAccountId accessToken verifyToken rateLimits reportFlowConfig.enabled reportFlowConfig.flowId reportFlowConfig.flowMode reportFlowConfig.singleScreen')
+    .select('appSecret webhookSecret companyId phoneNumberId businessAccountId accessToken verifyToken rateLimits reportFlowConfig.enabled reportFlowConfig.flowId reportFlowConfig.flowName reportFlowConfig.flowMode reportFlowConfig.singleScreen')
     .lean();
 
   if (!configDoc) {

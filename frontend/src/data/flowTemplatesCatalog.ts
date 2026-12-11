@@ -1,3 +1,4 @@
+import fsmSaafaiV2ChatbotFlow from "./flow-templates/fsm_saafai_v2_chatbot_flow.json";
 import pugarchFlow from "./flow-templates/pugarch_flow.json";
 import pugarchFsmReportsFlow from "./flow-templates/pugarch_fsm_reports_flow.json";
 import collectorateJharsugudaFlow from "./flow-templates/collectorate_jharsuguda_flow.json";
@@ -33,6 +34,7 @@ function buildEntry(
 }
 
 export const BUNDLED_FLOW_TEMPLATES: BundledFlowTemplate[] = [
+  buildEntry("fsm_saafai_v2_chatbot_flow", "PugArch (FSM & Saafai v2 Reports)", ["en"], fsmSaafaiV2ChatbotFlow),
   buildEntry("pugarch_flow", "PugArch Technology Pvt Ltd", ["en", "hi", "or"], pugarchFlow),
   buildEntry("pugarch_fsm_reports_flow", "PugArch (FSM Reports + Grievance)", ["en", "hi", "or"], pugarchFsmReportsFlow),
   buildEntry("collectorate_jharsuguda_flow", "Collectorate Jharsuguda", ["en", "hi", "or"], collectorateJharsugudaFlow),

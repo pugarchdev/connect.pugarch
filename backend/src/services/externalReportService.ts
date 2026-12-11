@@ -10,7 +10,7 @@ const externalHttpsAgent = new https.Agent({
   maxSockets: 50,
 });
 
-const externalHttpClient = axios.create({
+export const externalHttpClient = axios.create({
   httpsAgent: externalHttpsAgent,
 });
 
@@ -78,6 +78,24 @@ export function isPugarchCompany(company: any): boolean {
   );
 }
 
+function normalizeFilterOptionsMap(
+  rawMap: unknown
+): Record<string, ExternalFilterOption[]> | undefined {
+  if (!rawMap || typeof rawMap !== 'object') return undefined;
+  const normalized: Record<string, ExternalFilterOption[]> = {};
+  for (const [k, list] of Object.entries(rawMap as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    normalized[k] = list
+      .filter((item: any) => item && item.id !== undefined && item.id !== null)
+      .map((item: any) => ({
+        id: String(item.id),
+        title: String(item.title || item.id),
+        ...(item.description !== undefined ? { description: String(item.description) } : {}),
+      }));
+  }
+  return normalized;
+}
+
 /**
  * Looks up a user's permitted companies & reports on Saafai or FSM by phone.
  */
@@ -86,7 +104,7 @@ export async function lookupExternalUserContext(
   phone: string
 ): Promise<ExternalUserContextResult> {
   const config = await getEffectiveIntegrationConfig(portalKey);
-  const fallbackLabel = portalKey === 'saafai' ? 'Saafai Portal' : 'FSM Portal';
+  const fallbackLabel = portalKey === 'fsm' ? 'FSM Portal' : 'Saafai Portal';
 
   if (!config.enabled || !config.baseUrl || !config.apiKey) {
     return {
@@ -111,12 +129,56 @@ export async function lookupExternalUserContext(
   );
 
   const data = response.data || {};
+  const portalLabel = String(data.portalLabel || '').trim() || fallbackLabel;
+  const user = data.user
+    ? {
+        id: String(data.user.id ?? ''),
+        name: String(data.user.name ?? ''),
+        phone: String(data.user.phone ?? phone),
+      }
+    : undefined;
+
+  const rawCompanies = Array.isArray(data.companies) ? data.companies : [];
+  const companies: ExternalPortalCompany[] = rawCompanies
+    .map((c: any): ExternalPortalCompany => {
+      const reports: ExternalReportDefinition[] = Array.isArray(c?.reports)
+        ? c.reports
+            .filter((r: any) => r && r.reportKey)
+            .map((r: any) => ({
+              reportKey: String(r.reportKey),
+              title: String(r.title || r.reportKey),
+              ...(r.description !== undefined ? { description: String(r.description) } : {}),
+              formats: Array.isArray(r.formats)
+                ? r.formats.map((f: unknown) => String(f).trim().toLowerCase()).filter(Boolean)
+                : [],
+              ...(r.defaultFormat !== undefined
+                ? { defaultFormat: String(r.defaultFormat).trim().toLowerCase() }
+                : {}),
+              ...(r.requiresDateRange !== undefined
+                ? { requiresDateRange: Boolean(r.requiresDateRange) }
+                : {}),
+              ...(Array.isArray(r.extraFilters)
+                ? { extraFilters: r.extraFilters.map((ef: unknown) => String(ef)) }
+                : {}),
+            }))
+        : [];
+      const filterOptions = normalizeFilterOptionsMap(c?.filterOptions);
+      return {
+        companyId: String(c?.companyId ?? ''),
+        companyName: String(c?.companyName ?? ''),
+        role: String(c?.role ?? ''),
+        reports,
+        ...(filterOptions ? { filterOptions } : {}),
+      };
+    })
+    .filter((c: ExternalPortalCompany) => Boolean(c.companyId) && Array.isArray(c.reports) && c.reports.length > 0);
+
   return {
     portalKey,
-    portalLabel: data.portalLabel || fallbackLabel,
-    found: Boolean(data.found && Array.isArray(data.companies) && data.companies.length > 0),
-    user: data.user,
-    companies: Array.isArray(data.companies) ? data.companies : [],
+    portalLabel,
+    found: Boolean(data.found && companies.length > 0),
+    user,
+    companies,
   };
 }
 
@@ -166,9 +228,9 @@ export async function generateExternalReport(
     url,
     {
       phone: input.phone,
-      companyId: input.companyId,
+      companyId: String(input.companyId),
       reportKey: input.reportKey,
-      format: input.format || 'pdf',
+      format: String(input.format || 'pdf').trim().toLowerCase() || 'pdf',
       ...(input.fromDate ? { fromDate: input.fromDate } : {}),
       ...(input.toDate ? { toDate: input.toDate } : {}),
       filters: input.filters || {},
@@ -205,18 +267,24 @@ export async function lookupExternalFilterOptions(
   phone: string,
   companyId: string,
   filterKey: string,
-  selectedFilters: Record<string, unknown> = {}
+  selectedFilters: Record<string, unknown> = {},
+  options?: { throwOnError?: boolean }
 ): Promise<ExternalFilterOption[]> {
   try {
     const config = await getEffectiveIntegrationConfig(portalKey);
-    if (!config.enabled || !config.baseUrl || !config.apiKey) return [];
+    if (!config.enabled || !config.baseUrl || !config.apiKey) {
+      if (options?.throwOnError) {
+        throw new Error(`${portalKey.toUpperCase()} integration is not enabled or configured`);
+      }
+      return [];
+    }
 
     const url = `${config.baseUrl}/api/integrations/sahaj/filter-options`;
     const response = await externalHttpClient.post(
       url,
       {
         phone,
-        companyId,
+        companyId: String(companyId),
         filterKey,
         filters: selectedFilters,
       },
@@ -229,9 +297,19 @@ export async function lookupExternalFilterOptions(
       }
     );
 
-    const options = response.data?.options;
-    return Array.isArray(options) ? options : [];
-  } catch {
+    const rawOptions = response.data?.options;
+    if (!Array.isArray(rawOptions)) return [];
+    return rawOptions
+      .filter((o: any) => o && o.id !== undefined && o.id !== null)
+      .map((o: any) => ({
+        id: String(o.id),
+        title: String(o.title || o.id),
+        ...(o.description !== undefined ? { description: String(o.description) } : {}),
+      }));
+  } catch (err) {
+    if (options?.throwOnError) {
+      throw err;
+    }
     return [];
   }
 }

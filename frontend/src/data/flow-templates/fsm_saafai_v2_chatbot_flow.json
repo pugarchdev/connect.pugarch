@@ -1,0 +1,355 @@
+{
+  "metadata": {
+    "name": "FSM & Saafai v2",
+    "description": "Dynamic dual-portal FSM & Saafai WhatsApp Flow with role-aware reports, cascading filters (Zone/Washroom/Cleaner & Client/Site/User), and Meta Flow v2 integration.",
+    "version": 2,
+    "isActive": true
+  },
+  "settings": {
+    "sessionTimeout": 30,
+    "errorFallbackMessage": "⚠️ I'm sorry, I didn't understand that. Please use the menu buttons or type 'menu' to restart.",
+    "enableTypingIndicator": true,
+    "commands": {
+      "stop": {
+        "keywords": ["stop", "exit", "quit", "end", "bye"],
+        "clearSession": true,
+        "responses": {
+          "en": "🛑 *Session Ended*\n\nThank you for using PugArch Connect Reports.\n\nType *Hi* anytime to start again."
+        }
+      },
+      "restart": {
+        "keywords": ["restart", "reset", "start again"],
+        "clearSession": true,
+        "restartFlow": true,
+        "responses": {
+          "en": "🔄 *Restarting...*\n\nLet's start fresh!"
+        }
+      },
+      "menu": {
+        "keywords": ["menu", "main menu", "home", "reports", "report"],
+        "clearSession": false,
+        "navigateTo": "portal_prompt",
+        "responses": {
+          "en": "🏠 *Returning to Portal Selection...*"
+        }
+      },
+      "back": {
+        "keywords": ["back", "previous", "go back"],
+        "clearSession": false,
+        "navigateToPrevious": true,
+        "responses": {
+          "en": "🔙 *Going back...*"
+        }
+      }
+    }
+  },
+  "triggers": [
+    {
+      "triggerType": "keyword",
+      "triggerValue": "hi",
+      "startStepId": "start"
+    },
+    {
+      "triggerType": "keyword",
+      "triggerValue": "hello",
+      "startStepId": "start"
+    },
+    {
+      "triggerType": "keyword",
+      "triggerValue": "start",
+      "startStepId": "start"
+    },
+    {
+      "triggerType": "keyword",
+      "triggerValue": "menu",
+      "startStepId": "start"
+    },
+    {
+      "triggerType": "keyword",
+      "triggerValue": "reports",
+      "startStepId": "start"
+    },
+    {
+      "triggerType": "keyword",
+      "triggerValue": "report",
+      "startStepId": "start"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "start",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Start",
+        "trigger": "hi, hello, start, menu, reports, report",
+        "triggerType": "keyword"
+      }
+    },
+    {
+      "id": "portal_prompt",
+      "type": "buttonMessage",
+      "position": { "x": 300, "y": 140 },
+      "data": {
+        "label": "Portal Selection",
+        "messageText": "You have report access on both *Saafai* and *FSM*. Select a portal to download reports:",
+        "buttons": [
+          { "id": "ext_report_portal_fsm", "text": "🔧 FSM Reports", "type": "quick_reply" },
+          { "id": "ext_report_portal_saafai", "text": "📊 Saafai Reports", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "single_portal_prompt",
+      "type": "textMessage",
+      "position": { "x": 300, "y": 380 },
+      "data": {
+        "label": "Single Portal Prompt",
+        "messageText": "👋 Welcome, *{{userName}}*!\n\nYou have report access on:\n📊 *Portal:* {{portalLabel}}\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nTap the button below to view and download your reports."
+      }
+    },
+    {
+      "id": "select_report",
+      "type": "listMessage",
+      "position": { "x": 640, "y": 240 },
+      "data": {
+        "label": "Select Report",
+        "messageText": "📊 *{{portalLabel}}*\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nPlease select a report to download (or launch Meta Flow v2 with cascading filters):",
+        "buttonText": "Choose Report",
+        "sections": [
+          {
+            "title": "Available Reports",
+            "rows": [
+              {
+                "id": "ext_report_dynamic",
+                "title": "Dynamic Report List",
+                "description": "Populated automatically from Saafai / FSM user permissions"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "select_format",
+      "type": "buttonMessage",
+      "position": { "x": 960, "y": 240 },
+      "data": {
+        "label": "Select File Format",
+        "messageText": "Selected *{{reportTitle}}*.\nChoose file format:",
+        "buttons": [
+          { "id": "ext_report_fmt_pdf", "text": "PDF", "type": "quick_reply" },
+          { "id": "ext_report_fmt_xlsx", "text": "XLSX", "type": "quick_reply" },
+          { "id": "ext_report_fmt_csv", "text": "CSV", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "select_date_range",
+      "type": "buttonMessage",
+      "position": { "x": 1280, "y": 240 },
+      "data": {
+        "label": "Select Date Range",
+        "messageText": "Select a date range for *{{reportTitle}}*:",
+        "buttons": [
+          { "id": "ext_report_date_today", "text": "Today", "type": "quick_reply" },
+          { "id": "ext_report_date_month", "text": "This Month", "type": "quick_reply" },
+          { "id": "ext_report_date_custom", "text": "Custom Date Range", "type": "quick_reply" }
+        ]
+      }
+    },
+    {
+      "id": "custom_date_prompt",
+      "type": "userInput",
+      "position": { "x": 1600, "y": 380 },
+      "data": {
+        "label": "Custom Date Input",
+        "messageText": "Please enter the custom date range for *{{reportTitle}}* in `YYYY-MM-DD to YYYY-MM-DD` format (e.g., `2026-11-01 to 2026-11-30`):",
+        "inputType": "text",
+        "saveToField": "customDateRange",
+        "placeholder": "YYYY-MM-DD to YYYY-MM-DD"
+      }
+    },
+    {
+      "id": "generating_report",
+      "type": "textMessage",
+      "position": { "x": 1920, "y": 240 },
+      "data": {
+        "label": "Generating Report",
+        "messageText": "Generating *{{reportTitle}}* ({{format}})... Please wait a moment."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start_portal",
+      "source": "start",
+      "target": "portal_prompt",
+      "type": "smoothstep",
+      "animated": true
+    },
+    {
+      "id": "e_portal_fsm",
+      "source": "portal_prompt",
+      "target": "select_report",
+      "sourceHandle": "ext_report_portal_fsm",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_portal_saafai",
+      "source": "portal_prompt",
+      "target": "select_report",
+      "sourceHandle": "ext_report_portal_saafai",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_single_portal_select",
+      "source": "single_portal_prompt",
+      "target": "select_report",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_report_format",
+      "source": "select_report",
+      "target": "select_format",
+      "sourceHandle": "ext_report_dynamic",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_fmt_pdf",
+      "source": "select_format",
+      "target": "select_date_range",
+      "sourceHandle": "ext_report_fmt_pdf",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_fmt_xlsx",
+      "source": "select_format",
+      "target": "select_date_range",
+      "sourceHandle": "ext_report_fmt_xlsx",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_fmt_csv",
+      "source": "select_format",
+      "target": "select_date_range",
+      "sourceHandle": "ext_report_fmt_csv",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_date_today",
+      "source": "select_date_range",
+      "target": "generating_report",
+      "sourceHandle": "ext_report_date_today",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_date_month",
+      "source": "select_date_range",
+      "target": "generating_report",
+      "sourceHandle": "ext_report_date_month",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_date_custom",
+      "source": "select_date_range",
+      "target": "custom_date_prompt",
+      "sourceHandle": "ext_report_date_custom",
+      "type": "smoothstep"
+    },
+    {
+      "id": "e_custom_generate",
+      "source": "custom_date_prompt",
+      "target": "generating_report",
+      "type": "smoothstep"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "start",
+      "stepType": "start",
+      "stepName": "Start",
+      "nextStepId": "portal_prompt"
+    },
+    {
+      "stepId": "portal_prompt",
+      "stepType": "buttons",
+      "stepName": "Portal Selection",
+      "messageText": "You have report access on both *Saafai* and *FSM*. Select a portal to download reports:",
+      "buttons": [
+        { "id": "ext_report_portal_fsm", "title": "🔧 FSM Reports", "nextStepId": "select_report" },
+        { "id": "ext_report_portal_saafai", "title": "📊 Saafai Reports", "nextStepId": "select_report" }
+      ]
+    },
+    {
+      "stepId": "single_portal_prompt",
+      "stepType": "message",
+      "stepName": "Single Portal Prompt",
+      "messageText": "👋 Welcome, *{{userName}}*!\n\nYou have report access on:\n📊 *Portal:* {{portalLabel}}\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nTap the button below to view and download your reports.",
+      "nextStepId": "select_report"
+    },
+    {
+      "stepId": "select_report",
+      "stepType": "list",
+      "stepName": "Select Report",
+      "messageText": "📊 *{{portalLabel}}*\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nPlease select a report to download:",
+      "listConfig": {
+        "listSource": "manual",
+        "buttonText": "Choose Report",
+        "sections": [
+          {
+            "title": "Available Reports",
+            "rows": [
+              {
+                "id": "ext_report_dynamic",
+                "title": "Dynamic Report List",
+                "description": "Populated automatically from Saafai / FSM user permissions",
+                "nextStepId": "select_format"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "stepId": "select_format",
+      "stepType": "buttons",
+      "stepName": "Select File Format",
+      "messageText": "Selected *{{reportTitle}}*.\nChoose file format:",
+      "buttons": [
+        { "id": "ext_report_fmt_pdf", "title": "PDF", "nextStepId": "select_date_range" },
+        { "id": "ext_report_fmt_xlsx", "title": "XLSX", "nextStepId": "select_date_range" },
+        { "id": "ext_report_fmt_csv", "title": "CSV", "nextStepId": "select_date_range" }
+      ]
+    },
+    {
+      "stepId": "select_date_range",
+      "stepType": "buttons",
+      "stepName": "Select Date Range",
+      "messageText": "Select a date range for *{{reportTitle}}*:",
+      "buttons": [
+        { "id": "ext_report_date_today", "title": "Today", "nextStepId": "generating_report" },
+        { "id": "ext_report_date_month", "title": "This Month", "nextStepId": "generating_report" },
+        { "id": "ext_report_date_custom", "title": "Custom Date Range", "nextStepId": "custom_date_prompt" }
+      ]
+    },
+    {
+      "stepId": "custom_date_prompt",
+      "stepType": "input",
+      "stepName": "Custom Date Input",
+      "messageText": "Please enter the custom date range for *{{reportTitle}}* in `YYYY-MM-DD to YYYY-MM-DD` format (e.g., `2026-11-01 to 2026-11-30`):",
+      "inputConfig": {
+        "inputType": "text",
+        "saveToField": "customDateRange",
+        "placeholder": "YYYY-MM-DD to YYYY-MM-DD",
+        "nextStepId": "generating_report"
+      }
+    },
+    {
+      "stepId": "generating_report",
+      "stepType": "message",
+      "stepName": "Generating Report",
+      "messageText": "Generating *{{reportTitle}}* ({{format}})... Please wait a moment."
+    }
+  ]
+}

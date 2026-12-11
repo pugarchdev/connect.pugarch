@@ -1272,9 +1272,11 @@ export class DynamicFlowEngine {
 
       this.session.data.currentStepId = step.stepId;
       this.session.data.listMapping = {};
+      const fallbackNextStepId =
+        step.nextStepId || this.resolveNextStepId(step.stepId) || "";
       deptRows.forEach((row: any) => {
         this.session.data.listMapping[row.id] =
-          row.nextStepId || step.nextStepId;
+          row.nextStepId || fallbackNextStepId;
       });
       await updateSession(this.session);
     } catch (error: any) {
@@ -3497,10 +3499,11 @@ export async function loadFlowForTrigger(
       );
     }
 
+    const escapedTrigger = trigger.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const query: any = {
       companyId: companyObjectId,
       isActive: true,
-      "triggers.triggerValue": { $regex: new RegExp(`^${trigger}$`, "i") }, // Case-insensitive match
+      "triggers.triggerValue": { $regex: new RegExp(`^${escapedTrigger}$`, "i") }, // Case-insensitive match
     };
 
     if (flowType) {
@@ -3615,8 +3618,13 @@ export async function processWhatsAppMessage(
   // (if session is active, handleFlowCommand inside continueFlow handles them dynamically)
   const isGreeting = isGreetingTrigger(userInput);
   const isNoSessionCommand = !session.data?.flowId && (userInput === 'menu' || userInput === 'restart' || userInput === 'start again');
+  const isReportKeyword = userInput === 'reports' || userInput === 'report';
+  const isNoSessionReportTrigger =
+    (!session.data?.flowId || session.data?.flowId === PUGARCH_EXTERNAL_REPORT_FLOW_ID) &&
+    isReportKeyword;
   const isStaleMessage = isStaleInboundMessage(incomingMessageTimestamp);
-  const isGreetingTurn = !buttonId && (isGreeting || isNoSessionCommand) && !isStaleMessage;
+  const isGreetingTurn =
+    !buttonId && (isGreeting || isNoSessionCommand || isNoSessionReportTrigger) && !isStaleMessage;
 
   // ✅ Log User Consent (Incoming message = Implicit Opt-in)
   let consentJustGranted = false;
@@ -3648,18 +3656,24 @@ export async function processWhatsAppMessage(
     return;
   }
 
-  if (!buttonId && (isGreeting || isNoSessionCommand)) {
+  if (!buttonId && (isGreeting || isNoSessionCommand || isNoSessionReportTrigger)) {
     if (isStaleMessage) {
       console.log(`⏭️ Ignoring stale greeting from ${from} to prevent unintended flow restart`);
       return;
     }
-    await handleGreeting(from, companyId, 'hi', company, message, session, consentJustGranted);
+    const triggerKey = isNoSessionReportTrigger ? userInput : 'hi';
+    await handleGreeting(from, companyId, triggerKey, company, message, session, consentJustGranted);
     return;
   }
 
-  // ── 3b. Handle PugArch Saafai/FSM external report interactions (only when reports flow is active) ──
+  // ── 3b. Handle PugArch Saafai/FSM external report interactions (including expired-session Flow/button recovery) ──
+  const isExternalReportAction =
+    session.data?.flowId === PUGARCH_EXTERNAL_REPORT_FLOW_ID ||
+    buttonId === 'ext_report_flow_submit' ||
+    Boolean(buttonId?.startsWith('ext_report_'));
   if (
-    session.data?.flowId === PUGARCH_EXTERNAL_REPORT_FLOW_ID &&
+    isPugarchCompany(company) &&
+    isExternalReportAction &&
     (await handleExternalReportInteraction(company, from, buttonId, rawInput, session))
   ) {
     return;
@@ -3685,9 +3699,15 @@ export async function processWhatsAppMessage(
     }
   }
 
-  // ── 5. Do not auto-start a fresh flow implicitly ─────────────────────────
-  // Only the explicit greeting branch above is allowed to start/restart the flow.
+  // ── 5. Check explicit keyword trigger before treating sessionless message as expired ──
   if (session.step === "start" && !session.data?.flowId) {
+    if (!buttonId && userInput && !isStaleMessage) {
+      const matchedTriggerFlow = await loadFlowForTrigger(companyId, userInput);
+      if (matchedTriggerFlow && matchedTriggerFlow.isActive) {
+        await handleGreeting(from, companyId, userInput, company, message, session, consentJustGranted);
+        return;
+      }
+    }
     console.log(`ℹ️ Sessionless message from ${from}: "${rawInput.substring(0, 80)}"`);
     const hasUserInteraction = Boolean(
       buttonId ||
@@ -3975,8 +3995,23 @@ async function continueFlow(
     return;
   }
 
-  // ── 3. List selection (valid)
-  if (buttonId && session.data.listMapping?.[buttonId] !== undefined) {
+  // ── 3. List selection (valid or dynamic department/sub-department list row)
+  const isDynamicListRowId = Boolean(
+    buttonId &&
+      (/^([a-z]+_)?(dept|sub_dept|main_dept)_/.test(buttonId) ||
+        buttonId === "grv_load_more" ||
+        buttonId === "apt_load_more" ||
+        buttonId === "sub_load_more"),
+  );
+  const activeStepForList = session.data.currentStepId
+    ? flow.steps.find((s: any) => s.stepId === session.data.currentStepId)
+    : null;
+  if (
+    buttonId &&
+    (session.data.listMapping?.[buttonId] !== undefined ||
+      isDynamicListRowId ||
+      activeStepForList?.stepType === "list")
+  ) {
     session.data.fallbackAttempts = 0;
     await updateSession(session);
     await engine.handleListSelection(buttonId);

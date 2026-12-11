@@ -75,6 +75,16 @@ const fltL1Cache = new Map<string, { data: ExternalFilterOption[]; expiresAt: nu
 const inflightCtxRequests = new Map<string, Promise<ExternalUserContextResult>>();
 const inflightFltRequests = new Map<string, Promise<ExternalFilterOption[]>>();
 
+export function invalidateFlowKeyCache(): void {
+  cachedPrivateKeys = null;
+}
+
+export function clearFlowServiceCaches(): void {
+  cachedPrivateKeys = null;
+  ctxL1Cache.clear();
+  fltL1Cache.clear();
+}
+
 const EMPTY_REPORTS_FALLBACK = [{ id: 'none', title: 'No Reports Available' }];
 const EMPTY_COMPANIES_FALLBACK = [{ id: 'none', title: 'No Organization Found' }];
 
@@ -203,27 +213,33 @@ export async function getCachedUserContext(
   }
 }
 
-function buildFilterCacheKey(
+export function buildFilterCacheKey(
   portalKey: ExternalPortalKey,
   companyId: string,
   phone: string,
   filterKey: string,
   selectedFilters: Record<string, unknown> = {}
 ): string {
-  const rawZ = String(selectedFilters.type_id || 'ALL').trim();
-  const z = rawZ.toUpperCase() === 'ALL' ? 'ALL' : rawZ;
-  const rawW = String(selectedFilters.location_id || 'ALL').trim();
-  const w = rawW.toUpperCase() === 'ALL' ? 'ALL' : rawW;
+  const activeEntries = Object.entries(selectedFilters || {})
+    .map(([k, v]) => [k.trim(), v === undefined || v === null ? '' : String(v).trim()] as const)
+    .filter(([k, v]) => Boolean(k) && Boolean(v) && v.toUpperCase() !== 'ALL')
+    .sort(([a], [b]) => a.localeCompare(b));
+
+  const serializedFilters =
+    activeEntries.length > 0
+      ? activeEntries.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+      : 'ALL';
+
   // Include phone in cache key because filter options are role-scoped per user on Saafai/FSM
-  return `wa_flow_flt:${portalKey}:${companyId}:${phone}:${filterKey}:${z}:${w}`;
+  return `wa_flow_flt:${portalKey}:${companyId}:${phone}:${filterKey}:${serializedFilters}`;
 }
 
-async function getCachedFilterOptions(
+export async function getCachedFilterOptions(
   portalKey: ExternalPortalKey,
   phone: string,
   companyId: string,
   filterKey: string,
-  selectedFilters: Record<string, unknown>
+  selectedFilters: Record<string, unknown> = {}
 ): Promise<ExternalFilterOption[]> {
   const cacheKey = buildFilterCacheKey(portalKey, companyId, phone, filterKey, selectedFilters);
   const l1 = fltL1Cache.get(cacheKey);
@@ -267,9 +283,33 @@ export async function prewarmCompanyFilters(
   comp?: ExternalPortalCompany
 ): Promise<void> {
   if (!comp?.companyId) return;
-  const roleUpper = String(comp.role || '').toUpperCase();
-  const isCleaner = roleUpper.includes('CLEANER');
-  const keysToWarm = isCleaner ? ['location_id'] : ['type_id', 'location_id', 'cleaner_id'];
+  let keysToWarm: string[] = [];
+
+  if (portalKey === 'fsm') {
+    const seenKeys = new Set<string>();
+    let hasReportWithoutDefs = false;
+    for (const r of comp.reports || []) {
+      if (Array.isArray(r.extraFilters)) {
+        for (const fk of r.extraFilters) {
+          if (fk) seenKeys.add(fk);
+        }
+      } else {
+        hasReportWithoutDefs = true;
+      }
+    }
+    if (hasReportWithoutDefs) {
+      seenKeys.add('client_id');
+      seenKeys.add('site_id');
+      seenKeys.add('user_id');
+    }
+    keysToWarm = Array.from(seenKeys);
+  } else {
+    const roleUpper = String(comp.role || '').toUpperCase();
+    const isCleaner = roleUpper.includes('CLEANER');
+    keysToWarm = isCleaner ? ['location_id'] : ['type_id', 'location_id', 'cleaner_id'];
+  }
+
+  if (keysToWarm.length === 0) return;
 
   await Promise.allSettled(
     keysToWarm.map(async (filterKey) => {
@@ -328,6 +368,37 @@ const STATIC_REVIEW_OPTIONS: ExternalFilterOption[] = [
   { id: 'unreviewed', title: 'Unreviewed' },
 ];
 
+const STATIC_FSM_STATUS_OPTIONS: ExternalFilterOption[] = [
+  { id: 'present', title: 'Present' },
+  { id: 'absent', title: 'Absent' },
+];
+
+function buildFormatOptions(report?: ExternalReportDefinition): {
+  fileFormats: Array<{ id: string; title: string }>;
+  defaultFormat: string;
+} {
+  const rawFormats =
+    Array.isArray(report?.formats) && report!.formats.length > 0
+      ? report!.formats
+      : ['pdf', 'xlsx'];
+  const seen = new Set<string>();
+  const fileFormats: Array<{ id: string; title: string }> = [];
+  for (const f of rawFormats) {
+    const id = String(f || '').trim().toLowerCase();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    fileFormats.push({ id, title: id.toUpperCase().slice(0, 30) });
+  }
+  if (fileFormats.length === 0) {
+    fileFormats.push({ id: 'pdf', title: 'PDF' });
+  }
+  const requestedDefault = String(report?.defaultFormat || '').trim().toLowerCase();
+  const defaultFormat = fileFormats.some((f) => f.id === requestedDefault)
+    ? requestedDefault
+    : fileFormats[0].id;
+  return { fileFormats, defaultFormat };
+}
+
 function buildContextScreenData(
   portalKey: ExternalPortalKey,
   ctx: ExternalUserContextResult,
@@ -347,48 +418,93 @@ function buildContextScreenData(
   };
 }
 
-async function buildFilterScreenData(params: {
+export async function buildFilterScreenData(params: {
   portalKey: ExternalPortalKey;
+  portalLabel?: string;
   phone: string;
   comp: ExternalPortalCompany;
   allCompanies?: ExternalPortalCompany[];
   report?: ExternalReportDefinition;
   selectedZoneId?: string;
   selectedWashroomId?: string;
+  selectedClientId?: string;
+  selectedSiteId?: string;
+  selectedUserId?: string;
+  selectedStatus?: string;
   showReportPicker: boolean;
   singleScreen?: boolean;
 }) {
   const {
     portalKey,
+    portalLabel,
     phone,
     comp,
     allCompanies,
     report,
     selectedZoneId,
     selectedWashroomId,
+    selectedClientId,
+    selectedSiteId,
     showReportPicker,
     singleScreen,
   } = params;
   const roleUpper = String(comp.role || '').toUpperCase();
   const isCleaner = roleUpper.includes('CLEANER');
-  const extraFilters = Array.isArray(report?.extraFilters) ? report!.extraFilters : [];
-  const hasFilterDefs = extraFilters.length > 0;
+  const hasFilterDefs = Array.isArray(report?.extraFilters);
+  const extraFilters = hasFilterDefs ? report!.extraFilters! : [];
+  const hasZeroExtraFilters = hasFilterDefs && extraFilters.length === 0;
 
-  const showZone = !isCleaner && (!hasFilterDefs || extraFilters.includes('type_id'));
-  const wantsWashroom = !hasFilterDefs || extraFilters.includes('location_id');
-  const showCleaner = !isCleaner && (!hasFilterDefs || extraFilters.includes('cleaner_id'));
-  const showReviewStatus = !hasFilterDefs || extraFilters.includes('review_filter');
+  const isFsm = portalKey === 'fsm';
+  const isSaafai = portalKey === 'saafai';
+  const showZone =
+    isSaafai && !hasZeroExtraFilters && !isCleaner && (!hasFilterDefs || extraFilters.includes('type_id'));
+  const wantsWashroom =
+    isSaafai && !hasZeroExtraFilters && (!hasFilterDefs || extraFilters.includes('location_id'));
+  const showCleaner =
+    isSaafai && !hasZeroExtraFilters && !isCleaner && (!hasFilterDefs || extraFilters.includes('cleaner_id'));
+  const showReviewStatus =
+    isSaafai && !hasZeroExtraFilters && (!hasFilterDefs || extraFilters.includes('review_filter'));
+
+  const showClient =
+    isFsm && !hasZeroExtraFilters && (!hasFilterDefs || extraFilters.includes('client_id'));
+  const showSite =
+    isFsm && !hasZeroExtraFilters && (!hasFilterDefs || extraFilters.includes('site_id'));
+  const showUser =
+    isFsm && !hasZeroExtraFilters && (!hasFilterDefs || extraFilters.includes('user_id'));
+  const showStatus =
+    isFsm && !hasZeroExtraFilters && extraFilters.includes('status');
 
   const zoneFilterObj: Record<string, unknown> = {};
-  if (selectedZoneId && selectedZoneId.trim().toUpperCase() !== 'ALL') {
-    zoneFilterObj.type_id = selectedZoneId;
+  if (selectedZoneId && selectedZoneId.trim() && selectedZoneId.trim().toUpperCase() !== 'ALL') {
+    zoneFilterObj.type_id = selectedZoneId.trim();
   }
   const washroomFilterObj: Record<string, unknown> = { ...zoneFilterObj };
-  if (selectedWashroomId && selectedWashroomId.trim().toUpperCase() !== 'ALL') {
-    washroomFilterObj.location_id = selectedWashroomId;
+  if (
+    selectedWashroomId &&
+    selectedWashroomId.trim() &&
+    selectedWashroomId.trim().toUpperCase() !== 'ALL'
+  ) {
+    washroomFilterObj.location_id = selectedWashroomId.trim();
   }
 
-  const [zonesRaw, washroomsRaw, cleanersRaw] = await Promise.all([
+  const clientFilterObj: Record<string, unknown> = {};
+  if (selectedClientId && selectedClientId.trim() && selectedClientId.trim().toUpperCase() !== 'ALL') {
+    clientFilterObj.client_id = selectedClientId.trim();
+  }
+  const siteFilterObj: Record<string, unknown> = { ...clientFilterObj };
+  if (selectedSiteId && selectedSiteId.trim() && selectedSiteId.trim().toUpperCase() !== 'ALL') {
+    siteFilterObj.site_id = selectedSiteId.trim();
+  }
+
+  const [
+    zonesRaw,
+    washroomsRaw,
+    cleanersRaw,
+    clientsRaw,
+    sitesRaw,
+    usersRaw,
+    fetchedStatusesRaw,
+  ] = await Promise.all([
     showZone
       ? (comp.filterOptions?.type_id?.length
           ? Promise.resolve(comp.filterOptions.type_id)
@@ -404,36 +520,75 @@ async function buildFilterScreenData(params: {
           ? Promise.resolve(comp.filterOptions.cleaner_id)
           : getCachedFilterOptions(portalKey, phone, comp.companyId, 'cleaner_id', washroomFilterObj))
       : Promise.resolve([]),
+    showClient
+      ? (comp.filterOptions?.client_id?.length
+          ? Promise.resolve(comp.filterOptions.client_id)
+          : getCachedFilterOptions(portalKey, phone, comp.companyId, 'client_id', {}))
+      : Promise.resolve([]),
+    showSite
+      ? (!clientFilterObj.client_id && comp.filterOptions?.site_id?.length
+          ? Promise.resolve(comp.filterOptions.site_id)
+          : getCachedFilterOptions(portalKey, phone, comp.companyId, 'site_id', clientFilterObj))
+      : Promise.resolve([]),
+    showUser
+      ? (!siteFilterObj.client_id && !siteFilterObj.site_id && comp.filterOptions?.user_id?.length
+          ? Promise.resolve(comp.filterOptions.user_id)
+          : getCachedFilterOptions(portalKey, phone, comp.companyId, 'user_id', siteFilterObj))
+      : Promise.resolve([]),
+    showStatus
+      ? getCachedFilterOptions(portalKey, phone, comp.companyId, 'status', {})
+      : Promise.resolve([]),
   ]);
+
   const nonAllWashrooms = washroomsRaw.filter(
     (o) => String(o?.id ?? '').trim().toUpperCase() !== 'ALL'
   );
   const showWashroom = wantsWashroom && (!isCleaner || nonAllWashrooms.length > 1);
-  const reviewRaw = comp.filterOptions?.review_filter || [];
+  const reviewRaw = showReviewStatus ? (comp.filterOptions?.review_filter || []) : [];
+  const statusesResolved = showStatus
+    ? (fetchedStatusesRaw.length > 0
+        ? fetchedStatusesRaw
+        : comp.filterOptions?.status?.length
+        ? comp.filterOptions.status
+        : STATIC_FSM_STATUS_OPTIONS)
+    : [];
 
   const parsedReports = toDropdownItems(
     (comp.reports || []).map((r) => ({ id: r.reportKey, title: r.title }))
   );
   const reports = parsedReports.length > 0 ? parsedReports : EMPTY_REPORTS_FALLBACK;
   const resolvedReportType = report?.reportKey || comp.reports?.[0]?.reportKey || reports[0].id;
+  const { fileFormats, defaultFormat } = buildFormatOptions(report);
 
   const baseData: Record<string, any> = {
     portal_key: portalKey,
+    portal_label: portalLabel || (isFsm ? 'FSM Portal' : 'Saafai Portal'),
     company_id: comp.companyId,
     report_type: resolvedReportType,
+    default_format: defaultFormat,
     show_report_picker: showReportPicker && parsedReports.length > 0,
     show_zone: showZone,
     show_washroom: showWashroom,
     show_cleaner: showCleaner,
     show_review_status: showReviewStatus,
+    show_client: showClient,
+    show_site: showSite,
+    show_user: showUser,
+    show_status: showStatus,
+    show_date_range: report?.requiresDateRange !== false,
     reports,
     zones: withAllOption(zonesRaw, 'All Zones'),
     washrooms: withAllOption(washroomsRaw, 'All Washrooms'),
     cleaners: withAllOption(cleanersRaw, 'All Cleaners'),
     review_statuses: withAllOption(
-      reviewRaw.length > 0 ? reviewRaw : STATIC_REVIEW_OPTIONS,
+      showReviewStatus ? (reviewRaw.length > 0 ? reviewRaw : STATIC_REVIEW_OPTIONS) : [],
       'All (Review Status)'
     ),
+    clients: withAllOption(clientsRaw, 'All Clients'),
+    sites: withAllOption(sitesRaw, 'All Sites'),
+    users: withAllOption(usersRaw, 'All Employees'),
+    statuses: withAllOption(statusesResolved, 'All Statuses'),
+    file_formats: fileFormats,
   };
 
   if (singleScreen) {
@@ -505,7 +660,7 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
     const ctx = await getCachedUserContext(portalKey, phone);
     const requestedCompanyId = String(data.company_id || data.fallback_company_id || '').trim();
     const comp =
-      ctx.companies.find((c) => c.companyId === requestedCompanyId) || ctx.companies[0];
+      ctx.companies.find((c) => String(c.companyId) === requestedCompanyId) || ctx.companies[0];
 
     if (!comp) {
       throw new Error('Authorized company not found for user');
@@ -525,30 +680,95 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
       return encryptFlowResponse(responsePayload, aesKey, iv);
     }
 
+    const isCompanyChanged = data.event === 'company_changed';
+    const isReportChanged = data.event === 'report_changed';
     const isSingleScreen =
       singleScreen ||
       data.fallback_company_id !== undefined ||
-      (screen === 'SELECT_FILTERS' && data.event === 'company_changed');
+      (screen === 'SELECT_FILTERS' && isCompanyChanged);
 
     const reportKey =
-      screen === 'SELECT_FILTERS' && data.event === 'company_changed'
+      screen === 'SELECT_FILTERS' && isCompanyChanged
         ? comp.reports?.[0]?.reportKey
         : data.report_type || data.fallback_report_type || comp.reports?.[0]?.reportKey;
     const report = comp.reports?.find((r) => r.reportKey === reportKey) || comp.reports?.[0];
 
+    const isActiveVal = (v: unknown) => {
+      const s = String(v ?? '').trim();
+      return Boolean(s) && s.toUpperCase() !== 'ALL';
+    };
+    const hasNewReportDefs = Array.isArray(report?.extraFilters);
+    const reportAllows = (fk: string) =>
+      !hasNewReportDefs || report!.extraFilters!.includes(fk);
+
+    const isFsmPortal = portalKey === 'fsm';
+    const isSaafaiPortal = portalKey === 'saafai';
+
+    let selectedZoneId =
+      isCompanyChanged || !isSaafaiPortal ? 'ALL' : String(data.zone_id || 'ALL');
+    let selectedWashroomId =
+      isCompanyChanged || !isSaafaiPortal ? 'ALL' : String(data.washroom_id || 'ALL');
+    let selectedClientId =
+      isCompanyChanged || !isFsmPortal ? 'ALL' : String(data.client_id || 'ALL');
+    let selectedSiteId =
+      isCompanyChanged || !isFsmPortal ? 'ALL' : String(data.site_id || 'ALL');
+    let selectedUserId =
+      isCompanyChanged || !isFsmPortal ? 'ALL' : String(data.user_id || 'ALL');
+    let selectedStatus =
+      isCompanyChanged || !isFsmPortal ? 'ALL' : String(data.attendance_status || 'ALL');
+
+    if (isReportChanged) {
+      if (!reportAllows('type_id')) selectedZoneId = 'ALL';
+      if (!reportAllows('location_id')) selectedWashroomId = 'ALL';
+      if (!reportAllows('client_id')) selectedClientId = 'ALL';
+      if (!reportAllows('site_id')) selectedSiteId = 'ALL';
+      if (!reportAllows('user_id')) selectedUserId = 'ALL';
+      if (!reportAllows('status')) selectedStatus = 'ALL';
+    } else if (data.event === 'filter_changed') {
+      if (isSaafaiPortal) {
+        if (
+          data.changed_field === 'zone_id' ||
+          (isActiveVal(selectedZoneId) && String(data.washroom_id || '').trim().toUpperCase() === 'ALL')
+        ) {
+          selectedWashroomId = 'ALL';
+        }
+      }
+      if (isFsmPortal) {
+        if (data.changed_field === 'client_id') {
+          selectedSiteId = 'ALL';
+          selectedUserId = 'ALL';
+        } else if (data.changed_field === 'site_id') {
+          selectedUserId = 'ALL';
+        } else {
+          if (isActiveVal(selectedClientId) && String(data.site_id || '').trim().toUpperCase() === 'ALL') {
+            selectedSiteId = 'ALL';
+            selectedUserId = 'ALL';
+          }
+          if (isActiveVal(selectedSiteId) && String(data.user_id || '').trim().toUpperCase() === 'ALL') {
+            selectedUserId = 'ALL';
+          }
+        }
+      }
+    }
+
     const filterDataPromise = buildFilterScreenData({
       portalKey,
+      portalLabel: ctx.portalLabel,
       phone,
       comp,
       allCompanies: ctx.companies,
       report,
-      selectedZoneId: data.event === 'company_changed' ? 'ALL' : data.zone_id,
-      selectedWashroomId: data.event === 'company_changed' ? 'ALL' : data.washroom_id,
+      selectedZoneId,
+      selectedWashroomId,
+      selectedClientId,
+      selectedSiteId,
+      selectedUserId,
+      selectedStatus,
       showReportPicker: isSingleScreen,
       singleScreen: isSingleScreen,
     });
     const shouldPrewarmAll =
-      screen === 'SELECT_CONTEXT' || data.event === 'company_changed';
+      screen === 'SELECT_CONTEXT' || isCompanyChanged;
     const [filterData] = await Promise.all([
       filterDataPromise,
       shouldPrewarmAll ? prewarmCompanyFilters(portalKey, phone, comp) : Promise.resolve(),
@@ -596,20 +816,32 @@ export async function buildInitialFlowScreen(
       screen: 'SELECT_FILTERS',
       data: {
         portal_key: portalKey,
+        portal_label: ctx.portalLabel || (portalKey === 'fsm' ? 'FSM Portal' : 'Saafai Portal'),
         company_id: EMPTY_COMPANIES_FALLBACK[0].id,
         report_type: EMPTY_REPORTS_FALLBACK[0].id,
+        default_format: 'pdf',
         show_company_picker: false,
         show_report_picker: false,
         show_zone: false,
         show_washroom: false,
         show_cleaner: false,
         show_review_status: false,
+        show_client: false,
+        show_site: false,
+        show_user: false,
+        show_status: false,
+        show_date_range: true,
         companies: EMPTY_COMPANIES_FALLBACK,
         reports: EMPTY_REPORTS_FALLBACK,
         zones: [{ id: 'ALL', title: 'All Zones' }],
         washrooms: [{ id: 'ALL', title: 'All Washrooms' }],
         cleaners: [{ id: 'ALL', title: 'All Cleaners' }],
         review_statuses: [{ id: 'ALL', title: 'All (Review Status)' }],
+        clients: [{ id: 'ALL', title: 'All Clients' }],
+        sites: [{ id: 'ALL', title: 'All Sites' }],
+        users: [{ id: 'ALL', title: 'All Employees' }],
+        statuses: [{ id: 'ALL', title: 'All Statuses' }],
+        file_formats: [{ id: 'pdf', title: 'PDF' }],
       },
     };
   }
@@ -618,6 +850,7 @@ export async function buildInitialFlowScreen(
   const [filterData] = await Promise.all([
     buildFilterScreenData({
       portalKey,
+      portalLabel: ctx.portalLabel,
       phone,
       comp: firstComp,
       allCompanies: ctx.companies,

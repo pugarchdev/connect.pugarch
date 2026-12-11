@@ -111,16 +111,22 @@ export async function getEffectiveIntegrationConfig(
   const envBaseUrl =
     normalizedKey === 'saafai'
       ? (process.env.SAAFAI_API_BASE_URL || '').trim().replace(/\/+$/, '')
+      : normalizedKey === 'fsm'
+      ? (process.env.FSM_API_BASE_URL || '').trim().replace(/\/+$/, '')
       : '';
   const envApiKey =
     normalizedKey === 'saafai'
       ? (process.env.SAHAJ_INTEGRATION_API_KEY || '').trim()
+      : normalizedKey === 'fsm'
+      ? (process.env.FSM_INTEGRATION_API_KEY || '').trim()
       : '';
+  const defaultName =
+    normalizedKey === 'saafai' ? 'Saafai' : normalizedKey === 'fsm' ? 'FSM' : normalizedKey;
 
   const resolved: ResolvedIntegrationConfig = !doc
     ? {
         key: normalizedKey,
-        name: normalizedKey === 'saafai' ? 'Saafai' : normalizedKey,
+        name: defaultName,
         enabled: Boolean(envBaseUrl && envApiKey),
         baseUrl: envBaseUrl,
         apiKey: envApiKey,
@@ -130,7 +136,7 @@ export async function getEffectiveIntegrationConfig(
       }
     : {
         key: doc.key,
-        name: doc.name || (normalizedKey === 'saafai' ? 'Saafai' : normalizedKey),
+        name: doc.name || defaultName,
         enabled: Boolean(doc.enabled),
         baseUrl: (doc.baseUrl || envBaseUrl).trim().replace(/\/+$/, ''),
         apiKey: (doc.apiKey || envApiKey).trim(),

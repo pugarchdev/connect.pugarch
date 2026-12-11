@@ -1,0 +1,577 @@
+{
+  "version": "6.0",
+  "data_api_version": "3.0",
+  "routing_model": {
+    "SELECT_FILTERS": []
+  },
+  "screens": [
+    {
+      "id": "SELECT_FILTERS",
+      "title": "Download Report",
+      "terminal": true,
+      "data": {
+        "portal_key": {
+          "type": "string",
+          "__example__": "fsm"
+        },
+        "portal_label": {
+          "type": "string",
+          "__example__": "FSM Portal"
+        },
+        "company_id": {
+          "type": "string",
+          "__example__": "1"
+        },
+        "report_type": {
+          "type": "string",
+          "__example__": "attendance_report"
+        },
+        "default_format": {
+          "type": "string",
+          "__example__": "pdf"
+        },
+        "show_company_picker": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_report_picker": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_zone": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "show_washroom": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "show_cleaner": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "show_review_status": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "show_client": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_site": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_user": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "show_status": {
+          "type": "boolean",
+          "__example__": false
+        },
+        "show_date_range": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "companies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "1",
+              "title": "PugArch Technology"
+            }
+          ]
+        },
+        "reports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "attendance_report",
+              "title": "Attendance Report"
+            }
+          ]
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Zones"
+            }
+          ]
+        },
+        "washrooms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Washrooms"
+            }
+          ]
+        },
+        "cleaners": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Cleaners"
+            }
+          ]
+        },
+        "review_statuses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All (Review Status)"
+            }
+          ]
+        },
+        "clients": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Clients"
+            }
+          ]
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Sites"
+            }
+          ]
+        },
+        "users": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Employees"
+            }
+          ]
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "ALL",
+              "title": "All Statuses"
+            }
+          ]
+        },
+        "file_formats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "pdf",
+              "title": "PDF"
+            },
+            {
+              "id": "xlsx",
+              "title": "XLSX"
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextSubheading",
+            "text": "${data.portal_label}"
+          },
+          {
+            "type": "Dropdown",
+            "name": "company_id",
+            "label": "Organization / Company",
+            "visible": "${data.show_company_picker}",
+            "init-value": "${data.company_id}",
+            "data-source": "${data.companies}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "event": "company_changed",
+                "portal_key": "${data.portal_key}",
+                "company_id": "${form.company_id}"
+              }
+            }
+          },
+          {
+            "type": "Dropdown",
+            "name": "report_type_override",
+            "label": "Select Report",
+            "visible": "${data.show_report_picker}",
+            "init-value": "${data.report_type}",
+            "data-source": "${data.reports}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "event": "report_changed",
+                "portal_key": "${data.portal_key}",
+                "company_id": "${form.company_id}",
+                "fallback_company_id": "${data.company_id}",
+                "report_type": "${form.report_type_override}",
+                "fallback_report_type": "${data.report_type}",
+                "zone_id": "${form.zone_id}",
+                "washroom_id": "${form.washroom_id}",
+                "client_id": "${form.client_id}",
+                "site_id": "${form.site_id}",
+                "user_id": "${form.user_id}"
+              }
+            }
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_zone}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "zone_id",
+                "label": "Zone",
+                "init-value": "ALL",
+                "data-source": "${data.zones}",
+                "on-select-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "event": "filter_changed",
+                    "portal_key": "${data.portal_key}",
+                    "company_id": "${form.company_id}",
+                    "fallback_company_id": "${data.company_id}",
+                    "report_type": "${form.report_type_override}",
+                    "fallback_report_type": "${data.report_type}",
+                    "zone_id": "${form.zone_id}",
+                    "washroom_id": "ALL"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_washroom}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "washroom_id",
+                "label": "Washroom",
+                "init-value": "ALL",
+                "data-source": "${data.washrooms}"
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_cleaner}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "cleaner_id",
+                "label": "Cleaner",
+                "init-value": "ALL",
+                "data-source": "${data.cleaners}"
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_review_status}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "review_status",
+                "label": "Review Status",
+                "init-value": "ALL",
+                "data-source": "${data.review_statuses}"
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_client}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "client_id",
+                "label": "Client",
+                "init-value": "ALL",
+                "data-source": "${data.clients}",
+                "on-select-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "event": "filter_changed",
+                    "portal_key": "${data.portal_key}",
+                    "company_id": "${form.company_id}",
+                    "fallback_company_id": "${data.company_id}",
+                    "report_type": "${form.report_type_override}",
+                    "fallback_report_type": "${data.report_type}",
+                    "client_id": "${form.client_id}",
+                    "site_id": "ALL",
+                    "user_id": "ALL"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_site}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "site_id",
+                "label": "Site",
+                "init-value": "ALL",
+                "data-source": "${data.sites}",
+                "on-select-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "event": "filter_changed",
+                    "portal_key": "${data.portal_key}",
+                    "company_id": "${form.company_id}",
+                    "fallback_company_id": "${data.company_id}",
+                    "report_type": "${form.report_type_override}",
+                    "fallback_report_type": "${data.report_type}",
+                    "client_id": "${form.client_id}",
+                    "site_id": "${form.site_id}",
+                    "user_id": "ALL"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_user}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "user_id",
+                "label": "Employee",
+                "init-value": "ALL",
+                "data-source": "${data.users}"
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_status}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "attendance_status",
+                "label": "Attendance Status",
+                "init-value": "ALL",
+                "data-source": "${data.statuses}"
+              }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_date_range}",
+            "then": [
+              {
+                "type": "RadioButtonsGroup",
+                "name": "date_preset",
+                "label": "Date Range",
+                "required": true,
+                "init-value": "TODAY",
+                "data-source": [
+                  {
+                    "id": "TODAY",
+                    "title": "Today"
+                  },
+                  {
+                    "id": "THIS_MONTH",
+                    "title": "This Month"
+                  },
+                  {
+                    "id": "CUSTOM",
+                    "title": "Custom Date Range"
+                  }
+                ]
+              },
+              {
+                "type": "If",
+                "condition": "${form.date_preset} == 'CUSTOM'",
+                "then": [
+                  {
+                    "type": "DatePicker",
+                    "name": "start_date",
+                    "label": "Start Date",
+                    "required": true
+                  },
+                  {
+                    "type": "DatePicker",
+                    "name": "end_date",
+                    "label": "End Date",
+                    "required": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "file_format",
+            "label": "File Format",
+            "required": true,
+            "init-value": "${data.default_format}",
+            "data-source": "${data.file_formats}"
+          },
+          {
+            "type": "Footer",
+            "label": "Generate Report",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "portal_key": "${data.portal_key}",
+                "company_id": "${form.company_id}",
+                "fallback_company_id": "${data.company_id}",
+                "report_type": "${form.report_type_override}",
+                "fallback_report_type": "${data.report_type}",
+                "zone_id": "${form.zone_id}",
+                "washroom_id": "${form.washroom_id}",
+                "cleaner_id": "${form.cleaner_id}",
+                "review_status": "${form.review_status}",
+                "client_id": "${form.client_id}",
+                "site_id": "${form.site_id}",
+                "user_id": "${form.user_id}",
+                "attendance_status": "${form.attendance_status}",
+                "date_preset": "${form.date_preset}",
+                "start_date": "${form.start_date}",
+                "end_date": "${form.end_date}",
+                "file_format": "${form.file_format}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

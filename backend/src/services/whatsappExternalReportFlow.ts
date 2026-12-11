@@ -1,6 +1,7 @@
-import ChatbotFlow, { IChatbotFlow, IFlowStep } from '../models/ChatbotFlow';
+import ChatbotFlow, { IChatbotFlow, IFlowStep, IFlowTrigger } from '../models/ChatbotFlow';
 import User from '../models/User';
 import { buildVisualNodesAndEdges } from './defaultFlowGenerator';
+import { FlowCacheService } from './flowCacheService';
 import {
   ExternalFilterOption,
   ExternalPortalCompany,
@@ -23,6 +24,7 @@ import {
 import { UserSession, updateSession } from './sessionService';
 import {
   buildInitialFlowScreen,
+  getCachedFilterOptions,
   getCachedUserContext,
   prewarmCompanyFilters,
   primeFlowContextCache,
@@ -31,6 +33,18 @@ import {
 export const PUGARCH_EXTERNAL_REPORT_FLOW_ID = 'pugarch_saafai_fsm_reports';
 const EXTERNAL_FLOW_CACHE_TTL_MS = 60 * 1000;
 const externalFlowL1Cache = new Map<string, { flow: IChatbotFlow; expiresAt: number }>();
+
+export function clearExternalFlowL1Cache(): void {
+  externalFlowL1Cache.clear();
+}
+
+function buildDefaultPugarchReportTriggers(): IFlowTrigger[] {
+  return ['hi', 'hello', 'start', 'menu', 'reports', 'report'].map((triggerValue) => ({
+    triggerType: 'keyword',
+    triggerValue,
+    startStepId: 'start',
+  }));
+}
 
 function buildDefaultPugarchReportSteps(): Partial<IFlowStep>[] {
   return [
@@ -46,8 +60,8 @@ function buildDefaultPugarchReportSteps(): Partial<IFlowStep>[] {
       stepName: 'Portal Selection',
       messageText: 'You have report access on both *Saafai* and *FSM*. Select a portal to download reports:',
       buttons: [
-        { id: 'ext_report_portal_saafai', title: '📊 Saafai Reports', nextStepId: 'select_report' },
         { id: 'ext_report_portal_fsm', title: '🔧 FSM Reports', nextStepId: 'select_report' },
+        { id: 'ext_report_portal_saafai', title: '📊 Saafai Reports', nextStepId: 'select_report' },
       ],
     },
     {
@@ -184,6 +198,18 @@ export async function ensurePugarchExternalReportFlow(
       dirty = true;
     }
 
+    const existingTriggers = Array.isArray(existing.triggers) ? existing.triggers : [];
+    const hasValidTriggers =
+      existingTriggers.length > 0 &&
+      existingTriggers.every((t: any) => Boolean(t?.triggerType && t?.triggerValue && t?.startStepId)) &&
+      existingTriggers.some((t: any) => String(t?.triggerValue || '').toLowerCase() === 'reports') &&
+      existingTriggers.some((t: any) => String(t?.triggerValue || '').toLowerCase() === 'report');
+
+    if (!hasValidTriggers) {
+      existing.triggers = buildDefaultPugarchReportTriggers();
+      dirty = true;
+    }
+
     if (existing.isActive) {
       const otherActive = await ChatbotFlow.findOne({
         companyId: company._id,
@@ -198,6 +224,7 @@ export async function ensurePugarchExternalReportFlow(
 
     if (dirty) {
       await existing.save();
+      await FlowCacheService.invalidateCompanyCache(companyKey);
     }
     externalFlowL1Cache.set(companyKey, {
       flow: existing,
@@ -229,14 +256,7 @@ export async function ensurePugarchExternalReportFlow(
     flowDescription:
       'Editable wording & button labels for PugArch Saafai/FSM WhatsApp report downloads. Report lists & permissions are fetched live.',
     flowType: 'custom',
-    triggers: [
-      {
-        triggerType: 'keyword',
-        keywords: ['reports', 'report'],
-        matchType: 'contains',
-        caseSensitive: false,
-      },
-    ],
+    triggers: buildDefaultPugarchReportTriggers(),
     isActive: !hasAnotherActive,
     isDefault: false,
     version: 1,
@@ -247,6 +267,7 @@ export async function ensurePugarchExternalReportFlow(
     createdBy: resolvedCreatorId,
     updatedBy: resolvedCreatorId,
   });
+  await FlowCacheService.invalidateCompanyCache(companyKey);
   externalFlowL1Cache.set(companyKey, {
     flow: created,
     expiresAt: Date.now() + EXTERNAL_FLOW_CACHE_TTL_MS,
@@ -342,6 +363,100 @@ async function generateAndDeliverReport(
   }
 }
 
+async function sendCompanyListForPortal(
+  company: any,
+  from: string,
+  session: UserSession,
+  portal: ExternalUserContextResult
+): Promise<void> {
+  session.data = {
+    ...(session.data || {}),
+    extReportPortalKey: portal.portalKey,
+    extReportStep: 'select_company',
+  };
+  await updateSession(session);
+  await sendWhatsAppList(
+    company,
+    from,
+    `*${portal.portalLabel}*\nSelect an organization/company:`,
+    'Choose Company',
+    [
+      {
+        title: 'Your Organizations',
+        rows: portal.companies.slice(0, 10).map((c) => ({
+          id: `ext_report_company_${c.companyId}`,
+          title: c.companyName.slice(0, 24),
+          description: `Role: ${c.role} · ${c.reports.length} reports`.slice(0, 72),
+        })),
+      },
+    ],
+    { includeComplianceFooter: false }
+  );
+}
+
+async function sendReportListForCompanyHelper(
+  company: any,
+  from: string,
+  session: UserSession,
+  portal: ExternalUserContextResult,
+  comp: ExternalPortalCompany,
+  flow?: IChatbotFlow | null
+): Promise<void> {
+  session.data = {
+    ...(session.data || {}),
+    extReportPortalKey: portal.portalKey,
+    extReportCompanyId: comp.companyId,
+    extReportStep: 'select_report',
+  };
+  await updateSession(session);
+
+  const resolvedFlow = flow !== undefined ? flow : await ensurePugarchExternalReportFlow(company);
+  const listStep = getStep(resolvedFlow, 'select_report');
+  const rawListMsg = listStep?.messageText?.trim();
+  const isDefaultListMsg =
+    !rawListMsg ||
+    rawListMsg === '*{{portalLabel}}* ({{companyName}})\nSelect a report to download:' ||
+    rawListMsg === '*{{portalLabel}}* ({{companyName}} · {{role}})\nSelect a report to download:';
+
+  const listMsg = fillPlaceholders(
+    isDefaultListMsg
+      ? '📊 *{{portalLabel}}*\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nPlease select a report to download:'
+      : rawListMsg,
+    {
+      portalLabel: portal.portalLabel,
+      companyName: comp.companyName,
+      role: comp.role,
+    }
+  );
+  const buttonText = (listStep?.listConfig?.buttonText?.trim() || 'Choose Report').slice(0, 20);
+  const sectionTitle = (
+    listStep?.listConfig?.sections?.[0]?.title?.trim() || 'Available Reports'
+  ).slice(0, 24);
+
+  const reports = comp.reports;
+  const rows = (reports.length <= 10 ? reports : reports.slice(0, 9)).map((r) => ({
+    id: `ext_report_pick_${r.reportKey}`,
+    title: r.title.slice(0, 24),
+    description: (r.description || '').slice(0, 72),
+  }));
+  if (reports.length > 10) {
+    rows.push({
+      id: 'ext_report_more',
+      title: 'More Reports →',
+      description: `View remaining ${reports.length - 9} reports`,
+    });
+  }
+
+  await sendWhatsAppList(
+    company,
+    from,
+    listMsg,
+    buttonText,
+    [{ title: sectionTitle, rows }],
+    { includeComplianceFooter: false }
+  );
+}
+
 /**
  * After a PugArch greeting, checks if the sender has report access on Saafai and/or FSM.
  * Sends quick-reply button(s) using editable wording from the PugArch ChatbotFlow.
@@ -360,25 +475,28 @@ export async function handleExternalReportGreetingExtension(
 
   if (foundPortals.length === 0 || (flow && !flow.isActive)) return false;
 
+  const orderedPortals = [...foundPortals].sort((a, b) => {
+    const order: Record<string, number> = { fsm: 0, saafai: 1 };
+    return (order[a.portalKey] ?? 9) - (order[b.portalKey] ?? 9);
+  });
+
   session.data = {
     ...(session.data || {}),
-    externalReportPortals: foundPortals,
+    externalReportPortals: orderedPortals,
   };
 
   // Pre-warm L1 + Redis cache in parallel with session update & message send
   const sessionUpdatePromise = updateSession(session);
-  const primePromises = foundPortals.map((p) => primeFlowContextCache(p.portalKey, from, p));
+  const primePromises = orderedPortals.map((p) => primeFlowContextCache(p.portalKey, from, p));
   const softPrewarm = (promise: Promise<unknown>, maxMs = 2000) =>
     Promise.race([promise.catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, maxMs))]);
 
   const portalStep = getStep(flow, 'portal_prompt');
   const singleStep = getStep(flow, 'single_portal_prompt');
 
-  if (foundPortals.length === 1) {
-    const p = foundPortals[0];
+  if (orderedPortals.length === 1) {
+    const p = orderedPortals[0];
     const comp = p.companies[0];
-    const defaultBtn = p.portalKey === 'saafai' ? '📊 Saafai Reports' : '🔧 FSM Reports';
-    const btnTitle = getButtonTitle(portalStep, `ext_report_portal_${p.portalKey}`, defaultBtn);
     const userName = p.user?.name?.trim() || '';
     const greetingLine = userName ? `👋 Welcome, *${userName}*!` : '👋 Welcome!';
     const defaultSingleTemplate =
@@ -423,7 +541,7 @@ export async function handleExternalReportGreetingExtension(
             company,
             from,
             {
-              headerText: p.portalLabel,
+              headerText: p.portalKey === 'fsm' ? 'FSM Reports' : 'Saafai Reports',
               bodyText: msg,
               flowId: flowCfg.flowId,
               flowCta: 'Download Report',
@@ -437,7 +555,7 @@ export async function handleExternalReportGreetingExtension(
         ]);
         return true;
       } catch (flowErr: any) {
-        console.error('⚠️ sendWhatsAppFlow failed, falling back to standard buttons:', flowErr?.message || flowErr);
+        console.error('⚠️ sendWhatsAppFlow failed, falling back to direct list:', flowErr?.message || flowErr);
       }
     }
 
@@ -445,22 +563,20 @@ export async function handleExternalReportGreetingExtension(
       sessionUpdatePromise,
       ...primePromises,
       softPrewarm(prewarmCompanyFilters(p.portalKey, from, comp)),
-      sendWhatsAppButtons(
-        company,
-        from,
-        msg,
-        [{ id: `ext_report_portal_${p.portalKey}`, title: btnTitle }],
-        { includeComplianceFooter: false, skipComplianceLookup: true }
-      ),
     ]);
+    if (p.companies.length > 1) {
+      await sendCompanyListForPortal(company, from, session, p);
+    } else {
+      await sendReportListForCompanyHelper(company, from, session, p, comp, flow);
+    }
     return true;
   }
 
   const userName =
-    foundPortals.find((p) => p.user?.name?.trim())?.user?.name?.trim() || '';
+    orderedPortals.find((p) => p.user?.name?.trim())?.user?.name?.trim() || '';
   const greetingLine = userName ? `👋 Welcome, *${userName}*!` : '👋 Welcome!';
 
-  const portalSummary = foundPortals
+  const portalSummary = orderedPortals
     .map((p) => {
       const comp = p.companies[0];
       return comp
@@ -486,15 +602,15 @@ export async function handleExternalReportGreetingExtension(
     ...primePromises,
     softPrewarm(
       Promise.allSettled(
-        foundPortals.map((p) => prewarmCompanyFilters(p.portalKey, from, p.companies?.[0]))
+        orderedPortals.map((p) => prewarmCompanyFilters(p.portalKey, from, p.companies?.[0]))
       )
     ),
     sendWhatsAppButtons(
       company,
       from,
       bothMsg,
-      foundPortals.slice(0, 3).map((p) => {
-        const defaultBtn = p.portalKey === 'saafai' ? '📊 Saafai Reports' : '🔧 FSM Reports';
+      orderedPortals.slice(0, 3).map((p) => {
+        const defaultBtn = p.portalKey === 'fsm' ? '🔧 FSM Reports' : '📊 Saafai Reports';
         return {
           id: `ext_report_portal_${p.portalKey}`,
           title: getButtonTitle(portalStep, `ext_report_portal_${p.portalKey}`, defaultBtn),
@@ -529,13 +645,26 @@ export async function handleExternalReportInteraction(
       return true;
     }
 
-    const portalKey: ExternalPortalKey = payload.portal_key === 'fsm' ? 'fsm' : 'saafai';
+    const cleanFlowValue = (val: unknown): string => {
+      if (val === undefined || val === null) return '';
+      const s = String(val).trim();
+      if (!s || s === 'undefined' || s === 'null' || /^\$\{.*\}$/.test(s)) return '';
+      return s;
+    };
+
+    const portalKey: ExternalPortalKey =
+      cleanFlowValue(payload.portal_key).toLowerCase() === 'fsm' ? 'fsm' : 'saafai';
     const ctx = await getCachedUserContext(portalKey, from);
-    const requestedCompanyId = String(payload.company_id || payload.fallback_company_id || '').trim();
-    const comp = ctx.companies.find((c) => c.companyId === requestedCompanyId) || ctx.companies[0];
-    const rawReportKey = String(payload.report_type || payload.fallback_report_type || '').trim();
+    const requestedCompanyId =
+      cleanFlowValue(payload.company_id) || cleanFlowValue(payload.fallback_company_id);
+    const comp =
+      ctx.companies.find((c) => String(c.companyId) === requestedCompanyId) || ctx.companies[0];
+    const rawReportKey =
+      cleanFlowValue(payload.report_type) || cleanFlowValue(payload.fallback_report_type);
     const reportKey = rawReportKey === 'none' ? '' : rawReportKey;
-    const report = (reportKey ? comp?.reports.find((r) => r.reportKey === reportKey) : undefined) || comp?.reports?.[0];
+    const report =
+      (reportKey ? comp?.reports.find((r) => r.reportKey === reportKey) : undefined) ||
+      comp?.reports?.[0];
 
     if (!ctx.found || !comp || !report) {
       await sendWhatsAppMessage(company, from, 'Report permissions could not be verified. Send "Hi" to start again.', { skipComplianceLookup: true });
@@ -555,28 +684,118 @@ export async function handleExternalReportInteraction(
       return undefined;
     };
 
-    const now = new Date();
-    let fromDate = formatIsoDate(now);
-    let toDate = formatIsoDate(now);
-    const preset = String(payload.date_preset || 'TODAY').toUpperCase();
+    let fromDate: string | undefined;
+    let toDate: string | undefined;
+    if (report.requiresDateRange !== false) {
+      const now = new Date();
+      fromDate = formatIsoDate(now);
+      toDate = formatIsoDate(now);
+      const preset = (cleanFlowValue(payload.date_preset) || 'TODAY').toUpperCase();
 
-    if (preset === 'THIS_MONTH') {
-      fromDate = formatIsoDate(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
-    } else if (preset === 'CUSTOM') {
-      const customFrom = normalizeFlowDate(payload.start_date);
-      const customTo = normalizeFlowDate(payload.end_date);
-      if (customFrom && customTo) {
-        fromDate = customFrom;
-        toDate = customTo;
+      if (preset === 'THIS_MONTH') {
+        fromDate = formatIsoDate(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
+      } else if (preset === 'CUSTOM') {
+        const customFrom = normalizeFlowDate(payload.start_date);
+        const customTo = normalizeFlowDate(payload.end_date);
+        if (customFrom && customTo) {
+          fromDate = customFrom;
+          toDate = customTo;
+        }
       }
     }
 
-    const isAllVal = (v: unknown) => !v || String(v).trim().toUpperCase() === 'ALL';
+    const hasFilterDefs = Array.isArray(report.extraFilters);
+    const allowFilter = (key: string) => (hasFilterDefs ? report.extraFilters!.includes(key) : true);
+    const isAllVal = (v: unknown) => {
+      const s = cleanFlowValue(v);
+      return !s || s.toUpperCase() === 'ALL';
+    };
     const filters: Record<string, unknown> = {};
-    if (!isAllVal(payload.zone_id)) filters.type_id = payload.zone_id;
-    if (!isAllVal(payload.washroom_id)) filters.location_id = payload.washroom_id;
-    if (!isAllVal(payload.cleaner_id)) filters.cleaner_id = payload.cleaner_id;
-    if (!isAllVal(payload.review_status)) filters.review_filter = payload.review_status;
+
+    if (portalKey === 'saafai') {
+      if (!isAllVal(payload.zone_id) && allowFilter('type_id')) {
+        filters.type_id = String(payload.zone_id).trim();
+      }
+      if (!isAllVal(payload.washroom_id) && allowFilter('location_id')) {
+        filters.location_id = String(payload.washroom_id).trim();
+      }
+      if (!isAllVal(payload.cleaner_id) && allowFilter('cleaner_id')) {
+        filters.cleaner_id = String(payload.cleaner_id).trim();
+      }
+      if (!isAllVal(payload.review_status) && allowFilter('review_filter')) {
+        filters.review_filter = String(payload.review_status).trim();
+      }
+
+      if (filters.type_id && filters.location_id) {
+        const validWashrooms = await getCachedFilterOptions(
+          'saafai',
+          from,
+          comp.companyId,
+          'location_id',
+          { type_id: filters.type_id }
+        );
+        if (!validWashrooms.some((o) => String(o.id) === String(filters.location_id))) {
+          delete filters.location_id;
+        }
+      }
+    } else {
+      if (!isAllVal(payload.client_id) && allowFilter('client_id')) {
+        filters.client_id = String(payload.client_id).trim();
+      }
+      if (!isAllVal(payload.site_id) && allowFilter('site_id')) {
+        filters.site_id = String(payload.site_id).trim();
+      }
+      if (!isAllVal(payload.user_id) && allowFilter('user_id')) {
+        filters.user_id = String(payload.user_id).trim();
+      }
+      if (!isAllVal(payload.attendance_status) && allowFilter('status')) {
+        filters.status = String(payload.attendance_status).trim();
+      }
+
+      const clientId = filters.client_id ? String(filters.client_id) : undefined;
+      let validSiteId = filters.site_id ? String(filters.site_id) : undefined;
+      let siteWasInvalidated = false;
+
+      if (validSiteId) {
+        const siteOpts = await getCachedFilterOptions(
+          'fsm',
+          from,
+          comp.companyId,
+          'site_id',
+          clientId ? { client_id: clientId } : {}
+        );
+        const effectiveSiteOpts =
+          siteOpts.length > 0 || clientId ? siteOpts : comp.filterOptions?.site_id || [];
+        if (
+          (clientId || effectiveSiteOpts.length > 0) &&
+          !effectiveSiteOpts.some((o) => String(o.id) === validSiteId)
+        ) {
+          delete filters.site_id;
+          validSiteId = undefined;
+          siteWasInvalidated = true;
+        }
+      }
+
+      if (filters.user_id) {
+        if (siteWasInvalidated) {
+          delete filters.user_id;
+        } else if (clientId || validSiteId) {
+          const userOpts = await getCachedFilterOptions(
+            'fsm',
+            from,
+            comp.companyId,
+            'user_id',
+            {
+              ...(clientId ? { client_id: clientId } : {}),
+              ...(validSiteId ? { site_id: validSiteId } : {}),
+            }
+          );
+          if (!userOpts.some((o) => String(o.id) === String(filters.user_id))) {
+            delete filters.user_id;
+          }
+        }
+      }
+    }
 
     session.data = {
       ...(session.data || {}),
@@ -586,14 +805,18 @@ export async function handleExternalReportInteraction(
       extReportFilters: filters,
     };
 
-    const requestedFormat = String(payload.file_format || 'pdf').toLowerCase() === 'xlsx' ? 'xlsx' : 'pdf';
     const allowedFormats = Array.isArray(report.formats)
-      ? report.formats.map((f) => String(f).toLowerCase())
+      ? report.formats.map((f) => String(f).trim().toLowerCase()).filter(Boolean)
       : [];
+    const requestedFormat = String(
+      cleanFlowValue(payload.file_format) || report.defaultFormat || allowedFormats[0] || 'pdf'
+    )
+      .trim()
+      .toLowerCase();
     const format =
       allowedFormats.length === 0 || allowedFormats.includes(requestedFormat)
         ? requestedFormat
-        : (report.defaultFormat?.toLowerCase() || allowedFormats[0] || 'pdf');
+        : (report.defaultFormat?.trim().toLowerCase() || allowedFormats[0] || 'pdf');
     const [, flow] = await Promise.all([
       updateSession(session),
       ensurePugarchExternalReportFlow(company),
@@ -626,13 +849,16 @@ export async function handleExternalReportInteraction(
   const getActiveCompany = (portal?: ExternalUserContextResult): ExternalPortalCompany | undefined => {
     if (!portal) return undefined;
     const compId = session.data?.extReportCompanyId as string | undefined;
-    return (compId && portal.companies.find((c) => c.companyId === compId)) || portal.companies[0];
+    return (compId && portal.companies.find((c) => String(c.companyId) === String(compId))) || portal.companies[0];
   };
 
   const FILTER_LABELS: Record<string, string> = {
     type_id: 'Zone / Type',
     location_id: 'Location',
     cleaner_id: 'Cleaner',
+    client_id: 'Client',
+    site_id: 'Site',
+    user_id: 'Employee',
     status_filter: 'Task Status',
     status: 'Attendance Status',
     review_filter: 'Review Status',
@@ -661,64 +887,10 @@ export async function handleExternalReportInteraction(
     return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : 'Filter';
   };
 
-  const sendReportListForCompany = async (
+  const sendReportListForCompany = (
     portal: ExternalUserContextResult,
     comp: ExternalPortalCompany
-  ): Promise<void> => {
-    session.data = {
-      ...(session.data || {}),
-      extReportPortalKey: portal.portalKey,
-      extReportCompanyId: comp.companyId,
-      extReportStep: 'select_report',
-    };
-    await updateSession(session);
-
-    const flow = await ensurePugarchExternalReportFlow(company);
-    const listStep = getStep(flow, 'select_report');
-    const rawListMsg = listStep?.messageText?.trim();
-    const isDefaultListMsg =
-      !rawListMsg ||
-      rawListMsg === '*{{portalLabel}}* ({{companyName}})\nSelect a report to download:' ||
-      rawListMsg === '*{{portalLabel}}* ({{companyName}} · {{role}})\nSelect a report to download:';
-
-    const listMsg = fillPlaceholders(
-      isDefaultListMsg
-        ? '📊 *{{portalLabel}}*\n🏢 *Organization:* {{companyName}}\n👤 *Role:* {{role}}\n\nPlease select a report to download:'
-        : rawListMsg,
-      {
-        portalLabel: portal.portalLabel,
-        companyName: comp.companyName,
-        role: comp.role,
-      }
-    );
-    const buttonText = (listStep?.listConfig?.buttonText?.trim() || 'Choose Report').slice(0, 20);
-    const sectionTitle = (
-      listStep?.listConfig?.sections?.[0]?.title?.trim() || 'Available Reports'
-    ).slice(0, 24);
-
-    const reports = comp.reports;
-    const rows = (reports.length <= 10 ? reports : reports.slice(0, 9)).map((r) => ({
-      id: `ext_report_pick_${r.reportKey}`,
-      title: r.title.slice(0, 24),
-      description: (r.description || '').slice(0, 72),
-    }));
-    if (reports.length > 10) {
-      rows.push({
-        id: 'ext_report_more',
-        title: 'More Reports →',
-        description: `View remaining ${reports.length - 9} reports`,
-      });
-    }
-
-    await sendWhatsAppList(
-      company,
-      from,
-      listMsg,
-      buttonText,
-      [{ title: sectionTitle, rows }],
-      { includeComplianceFooter: false }
-    );
-  };
+  ): Promise<void> => sendReportListForCompanyHelper(company, from, session, portal, comp);
 
   const sendDateRangePrompt = async (report: ExternalReportDefinition): Promise<void> => {
     session.data = {
@@ -845,7 +1017,7 @@ export async function handleExternalReportInteraction(
         filterKey,
         currentFilters
       );
-      if (options.length === 0 && comp.filterOptions?.[filterKey]?.length) {
+      if (options.length === 0 && Object.keys(currentFilters).length === 0 && comp.filterOptions?.[filterKey]?.length) {
         options = comp.filterOptions[filterKey];
       }
       if (options.length === 0 && STATIC_FILTER_FALLBACKS[filterKey]?.length) {
@@ -940,29 +1112,7 @@ export async function handleExternalReportInteraction(
     }
 
     if (portal.companies.length > 1) {
-      session.data = {
-        ...(session.data || {}),
-        extReportPortalKey: portal.portalKey,
-        extReportStep: 'select_company',
-      };
-      await updateSession(session);
-      await sendWhatsAppList(
-        company,
-        from,
-        `*${portal.portalLabel}*\nSelect an organization/company:`,
-        'Choose Company',
-        [
-          {
-            title: 'Your Organizations',
-            rows: portal.companies.slice(0, 10).map((c) => ({
-              id: `ext_report_company_${c.companyId}`,
-              title: c.companyName.slice(0, 24),
-              description: `Role: ${c.role} · ${c.reports.length} reports`.slice(0, 72),
-            })),
-          },
-        ],
-        { includeComplianceFooter: false }
-      );
+      await sendCompanyListForPortal(company, from, session, portal);
       return true;
     }
 
@@ -978,7 +1128,7 @@ export async function handleExternalReportInteraction(
   if (buttonId?.startsWith('ext_report_company_')) {
     const companyId = buttonId.replace('ext_report_company_', '');
     const portal = getActivePortal();
-    const comp = portal?.companies.find((c) => c.companyId === companyId);
+    const comp = portal?.companies.find((c) => String(c.companyId) === companyId);
     if (!portal || !comp || !comp.reports?.length) {
       await sendWhatsAppMessage(company, from, 'No permitted reports found for this company.');
       return true;
@@ -1148,7 +1298,7 @@ export async function handleExternalReportInteraction(
 
   // 5. User selected a format -> Generate & Deliver Report
   if (buttonId?.startsWith('ext_report_fmt_')) {
-    const format = buttonId.replace('ext_report_fmt_', '');
+    const requestedFormat = buttonId.replace('ext_report_fmt_', '').trim().toLowerCase();
     const portal = getActivePortal();
     const comp = getActiveCompany(portal);
     const report = comp?.reports.find((r) => r.reportKey === session.data?.extReportKey);
@@ -1156,6 +1306,14 @@ export async function handleExternalReportInteraction(
       await sendWhatsAppMessage(company, from, 'Report session expired. Send "Hi" to start again.');
       return true;
     }
+
+    const allowedFormats = Array.isArray(report.formats)
+      ? report.formats.map((f) => String(f).trim().toLowerCase()).filter(Boolean)
+      : [];
+    const format =
+      allowedFormats.length === 0 || allowedFormats.includes(requestedFormat)
+        ? requestedFormat
+        : (report.defaultFormat?.trim().toLowerCase() || allowedFormats[0] || 'pdf');
 
     const flow = await ensurePugarchExternalReportFlow(company);
     await generateAndDeliverReport(

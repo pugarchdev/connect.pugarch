@@ -29,7 +29,7 @@ import {
 import { useWhatsappConfig } from "@/lib/query/useWhatsappConfig";
 import { useCachedQuery, useQueryCache } from "@/lib/query/cache";
 import { templateAPI } from "@/lib/api/template";
-import { whatsappAPI } from "@/lib/api/whatsapp";
+import { MetaFlowSummary, whatsappAPI } from "@/lib/api/whatsapp";
 import toast from "react-hot-toast";
 import LoadingSpinner from "@/components/ui/LoadingSpinner";
 import TemplateFilters from "@/components/templates/TemplateFilters";
@@ -82,11 +82,15 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
     webhookSecret: "",
     reportFlowEnabled: false,
     reportFlowId: "",
+    reportFlowName: "",
     reportFlowMode: "draft" as "draft" | "published",
     reportFlowSingleScreen: false,
   });
   const [registeringFlowKey, setRegisteringFlowKey] = useState(false);
   const [savingFlowConfig, setSavingFlowConfig] = useState(false);
+  const [metaFlows, setMetaFlows] = useState<MetaFlowSummary[]>([]);
+  const [loadingMetaFlows, setLoadingMetaFlows] = useState(false);
+  const [publishingReportFlow, setPublishingReportFlow] = useState(false);
   const [creatingNew, setCreatingNew] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [showToken, setShowToken] = useState(false);
@@ -123,6 +127,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
       webhookSecret: config.webhookSecret || "",
       reportFlowEnabled: Boolean(config.reportFlowConfig?.enabled),
       reportFlowId: config.reportFlowConfig?.flowId || "",
+      reportFlowName: config.reportFlowConfig?.flowName || "",
       reportFlowMode: config.reportFlowConfig?.flowMode === "published" ? "published" : "draft",
       reportFlowSingleScreen: Boolean(config.reportFlowConfig?.singleScreen),
     });
@@ -263,6 +268,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
         reportFlowConfig: {
           enabled: configForm.reportFlowEnabled,
           flowId: configForm.reportFlowId.trim(),
+          ...(configForm.reportFlowName.trim() ? { flowName: configForm.reportFlowName.trim() } : {}),
           flowMode: configForm.reportFlowMode,
           singleScreen: configForm.reportFlowSingleScreen,
         },
@@ -314,11 +320,13 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
   const hasFlowChanges = useMemo(() => {
     const savedEnabled = Boolean(config?.reportFlowConfig?.enabled);
     const savedFlowId = String(config?.reportFlowConfig?.flowId || "").trim();
+    const savedFlowName = String(config?.reportFlowConfig?.flowName || "").trim();
     const savedMode = config?.reportFlowConfig?.flowMode === "published" ? "published" : "draft";
     const savedSingleScreen = Boolean(config?.reportFlowConfig?.singleScreen);
     return (
       configForm.reportFlowEnabled !== savedEnabled ||
       configForm.reportFlowId.trim() !== savedFlowId ||
+      configForm.reportFlowName.trim() !== savedFlowName ||
       configForm.reportFlowMode !== savedMode ||
       configForm.reportFlowSingleScreen !== savedSingleScreen
     );
@@ -326,6 +334,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
     config,
     configForm.reportFlowEnabled,
     configForm.reportFlowId,
+    configForm.reportFlowName,
     configForm.reportFlowMode,
     configForm.reportFlowSingleScreen,
   ]);
@@ -341,6 +350,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
         reportFlowConfig: {
           enabled: configForm.reportFlowEnabled,
           flowId: configForm.reportFlowId.trim(),
+          flowName: configForm.reportFlowName.trim(),
           flowMode: configForm.reportFlowMode,
           singleScreen: configForm.reportFlowSingleScreen,
         },
@@ -352,6 +362,73 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
       toast.error(error?.response?.data?.message || "Failed to save Flow settings");
     } finally {
       setSavingFlowConfig(false);
+    }
+  };
+
+  const handleLoadMetaFlows = async () => {
+    if (!config?._id) return;
+    try {
+      setLoadingMetaFlows(true);
+      const res = await whatsappAPI.listReportFlows(config._id);
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setMetaFlows(list);
+      toast.success(`Loaded ${list.length} Meta Flow(s)`);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || error?.message || "Failed to load Meta Flows");
+    } finally {
+      setLoadingMetaFlows(false);
+    }
+  };
+
+  const handleSelectMetaFlow = (selectedId: string) => {
+    const matched = metaFlows.find((f) => f.id === selectedId);
+    if (!matched) {
+      setConfigForm((prev) => ({ ...prev, reportFlowId: selectedId }));
+      return;
+    }
+    setConfigForm((prev) => ({
+      ...prev,
+      reportFlowEnabled: true,
+      reportFlowId: matched.id,
+      reportFlowName: matched.name || "",
+      reportFlowMode: matched.status === "PUBLISHED" ? "published" : "draft",
+      reportFlowSingleScreen: true,
+    }));
+  };
+
+  const handlePublishV2Flow = async () => {
+    if (!config?._id) return;
+    try {
+      setPublishingReportFlow(true);
+      const res = await whatsappAPI.publishReportFlow(config._id, {
+        flowName: "FSM & Saafai v2",
+        publish: true,
+        singleScreen: true,
+      });
+      const published = res?.data;
+      if (published?.flowId) {
+        setConfigForm((prev) => ({
+          ...prev,
+          reportFlowEnabled: true,
+          reportFlowId: published.flowId,
+          reportFlowName: published.flowName || "FSM & Saafai v2",
+          reportFlowMode: published.status === "PUBLISHED" ? "published" : "draft",
+          reportFlowSingleScreen: true,
+        }));
+      }
+      toast.success(res?.message || "FSM & Saafai v2 Flow published & wired");
+      invalidate(JSON.stringify(["whatsapp-config", companyId]));
+      await refetchConfig();
+      try {
+        const flowsRes = await whatsappAPI.listReportFlows(config._id);
+        if (Array.isArray(flowsRes?.data)) setMetaFlows(flowsRes.data);
+      } catch {
+        // non-fatal refresh error
+      }
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || error?.message || "Failed to publish FSM & Saafai v2 Flow");
+    } finally {
+      setPublishingReportFlow(false);
     }
   };
 
@@ -475,6 +552,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                           webhookSecret: config.webhookSecret || "",
                           reportFlowEnabled: Boolean(config.reportFlowConfig?.enabled),
                           reportFlowId: config.reportFlowConfig?.flowId || "",
+                          reportFlowName: config.reportFlowConfig?.flowName || "",
                           reportFlowMode: config.reportFlowConfig?.flowMode === "published" ? "published" : "draft",
                           reportFlowSingleScreen: Boolean(config.reportFlowConfig?.singleScreen),
                         });
@@ -707,7 +785,14 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
             <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900">Meta WhatsApp Flow (Saafai / FSM Reports)</h4>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-bold text-slate-900">Meta WhatsApp Flow (Saafai / FSM Reports)</h4>
+                    {(configForm.reportFlowName || config?.reportFlowConfig?.flowName) && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        {configForm.reportFlowName || config?.reportFlowConfig?.flowName}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500">
                     Replaces multi-step chat menus with a 1–2 screen native WhatsApp form stored per company.
                   </p>
@@ -747,6 +832,17 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                 </div>
 
                 <div className="space-y-1.5">
+                  <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Name</label>
+                  <input
+                    type="text"
+                    value={configForm.reportFlowName}
+                    onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowName: e.target.value }))}
+                    className="w-full p-2.5 border rounded-xl text-xs bg-white border-indigo-200 text-slate-700 focus:ring-2 focus:ring-indigo-100"
+                    placeholder="e.g. FSM & Saafai v2"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
                   <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Mode</label>
                   <select
                     value={configForm.reportFlowMode}
@@ -757,6 +853,28 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                     <option value="published">Published (Live)</option>
                   </select>
                 </div>
+
+                {!creatingNew && config?._id && metaFlows.length > 0 && (
+                  <div className="md:col-span-2 space-y-1.5">
+                    <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">
+                      Synced Meta Flows ({metaFlows.length})
+                    </label>
+                    <select
+                      value={metaFlows.some((f) => f.id === configForm.reportFlowId) ? configForm.reportFlowId : ""}
+                      onChange={(e) => {
+                        if (e.target.value) handleSelectMetaFlow(e.target.value);
+                      }}
+                      className="w-full p-2.5 border rounded-xl text-xs bg-white border-indigo-200 text-slate-700"
+                    >
+                      <option value="">Select a Meta Flow to wire...</option>
+                      {metaFlows.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name} ({f.status}) — {f.id}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="md:col-span-2 space-y-1.5">
                   <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Endpoint URL (Paste in Meta Flows Editor)</label>
@@ -797,6 +915,28 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={loadingMetaFlows || publishingReportFlow}
+                      onClick={handleLoadMetaFlows}
+                      className="gap-1.5"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingMetaFlows ? "animate-spin" : ""}`} />
+                      {loadingMetaFlows ? "Syncing Flows..." : "Sync Meta Flows"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="default"
+                      disabled={publishingReportFlow || loadingMetaFlows}
+                      onClick={handlePublishV2Flow}
+                      className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5" />
+                      {publishingReportFlow ? "Publishing..." : "Create & Publish FSM & Saafai v2"}
+                    </Button>
                     <Button
                       type="button"
                       size="sm"

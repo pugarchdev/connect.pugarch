@@ -404,6 +404,13 @@ interface ReportDefinition {
   formats: string[];
   defaultFormat?: string;
   requiresDateRange?: boolean;
+  extraFilters?: string[];
+}
+
+interface FilterOptionItem {
+  id: string;
+  title: string;
+  description?: string;
 }
 
 interface UserContextData {
@@ -416,7 +423,38 @@ interface UserContextData {
     companyName: string;
     role: string;
     reports: ReportDefinition[];
+    filterOptions?: Record<string, FilterOptionItem[]>;
   }>;
+}
+
+const TESTER_FILTER_LABELS: Record<string, string> = {
+  client_id: "Client",
+  site_id: "Site",
+  user_id: "Employee",
+  status: "Attendance Status",
+  type_id: "Zone",
+  location_id: "Washroom",
+  cleaner_id: "Cleaner",
+  review_filter: "Review Status",
+};
+
+function getParentFiltersForKey(
+  filterKey: string,
+  currentFilters: Record<string, string>
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (filterKey === "site_id" && currentFilters.client_id) {
+    out.client_id = currentFilters.client_id;
+  } else if (filterKey === "user_id") {
+    if (currentFilters.client_id) out.client_id = currentFilters.client_id;
+    if (currentFilters.site_id) out.site_id = currentFilters.site_id;
+  } else if (filterKey === "location_id" && currentFilters.type_id) {
+    out.type_id = currentFilters.type_id;
+  } else if (filterKey === "cleaner_id") {
+    if (currentFilters.type_id) out.type_id = currentFilters.type_id;
+    if (currentFilters.location_id) out.location_id = currentFilters.location_id;
+  }
+  return out;
 }
 
 function ReportTesterCard() {
@@ -425,8 +463,12 @@ function ReportTesterCard() {
   const [lookingUp, setLookingUp] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [contextData, setContextData] = useState<UserContextData | null>(null);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
   const [selectedReportKey, setSelectedReportKey] = useState("");
   const [format, setFormat] = useState("pdf");
+  const [selectedFilters, setSelectedFilters] = useState<Record<string, string>>({});
+  const [filterOptionsMap, setFilterOptionsMap] = useState<Record<string, FilterOptionItem[]>>({});
+  const [loadingFilterKey, setLoadingFilterKey] = useState<string | null>(null);
   const [fromDate, setFromDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
@@ -438,9 +480,50 @@ function ReportTesterCard() {
     downloadUrl: string;
   } | null>(null);
 
-  const activeCompany = contextData?.companies?.[0];
+  const companies = contextData?.companies || [];
+  const activeCompany =
+    companies.find((c) => String(c.companyId) === selectedCompanyId) || companies[0];
   const reports = activeCompany?.reports || [];
   const selectedReport = reports.find((r) => r.reportKey === selectedReportKey) || reports[0];
+  const activeExtraFilters: string[] = selectedReport
+    ? Array.isArray(selectedReport.extraFilters)
+      ? selectedReport.extraFilters
+      : portalKey === "fsm"
+      ? []
+      : ["type_id", "location_id", "cleaner_id", "review_filter"]
+    : [];
+  const requiresDateRange = selectedReport ? selectedReport.requiresDateRange !== false : false;
+
+  const fetchFilterOptions = useCallback(
+    async (
+      targetPortal: "saafai" | "fsm",
+      targetPhone: string,
+      companyId: string,
+      filterKey: string,
+      parentFilters: Record<string, string>
+    ) => {
+      setLoadingFilterKey(filterKey);
+      try {
+        const res = await apiClient.post<{ success: boolean; data: FilterOptionItem[] }>(
+          `/integrations/${targetPortal}/filter-options`,
+          {
+            phone: targetPhone,
+            companyId,
+            filterKey,
+            filters: parentFilters,
+          }
+        );
+        if (res.success && Array.isArray(res.data)) {
+          setFilterOptionsMap((prev) => ({ ...prev, [filterKey]: res.data }));
+        }
+      } catch (err: any) {
+        toast.error(err?.response?.data?.message || err?.message || `Failed to load ${filterKey} options`);
+      } finally {
+        setLoadingFilterKey((cur) => (cur === filterKey ? null : cur));
+      }
+    },
+    []
+  );
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -450,6 +533,8 @@ function ReportTesterCard() {
     }
     setLookingUp(true);
     setContextData(null);
+    setSelectedFilters({});
+    setFilterOptionsMap({});
     setLastDownload(null);
     try {
       const res = await apiClient.post<{ success: boolean; data: UserContextData }>(
@@ -458,23 +543,89 @@ function ReportTesterCard() {
       );
       if (res.success && res.data) {
         setContextData(res.data);
-        const firstReport = res.data.companies?.[0]?.reports?.[0];
+        const firstCompany = res.data.companies?.[0];
+        const firstReport = firstCompany?.reports?.[0];
+        setSelectedCompanyId(firstCompany ? String(firstCompany.companyId) : "");
         if (firstReport) {
           setSelectedReportKey(firstReport.reportKey);
-          setFormat(firstReport.defaultFormat || "pdf");
+          setFormat(firstReport.defaultFormat || firstReport.formats?.[0] || "pdf");
         } else {
           setSelectedReportKey("");
+        }
+        if (firstCompany?.filterOptions) {
+          setFilterOptionsMap(firstCompany.filterOptions);
         }
         if (!res.data.found) {
           toast.error("User not found or does not have report permissions");
         } else {
-          toast.success(`Found ${res.data.user?.name || "user"} (${res.data.companies?.[0]?.role})`);
+          toast.success(`Found ${res.data.user?.name || "user"} (${firstCompany?.role})`);
         }
       }
     } catch (err: any) {
-      toast.error(err?.message || "Failed to look up user context");
+      toast.error(err?.response?.data?.message || err?.message || "Failed to look up user context");
     } finally {
       setLookingUp(false);
+    }
+  };
+
+  const handleCompanyChange = (nextCompanyId: string) => {
+    setSelectedCompanyId(nextCompanyId);
+    setSelectedFilters({});
+    const nextComp = companies.find((c) => String(c.companyId) === nextCompanyId);
+    setFilterOptionsMap(nextComp?.filterOptions || {});
+    const nextReport = nextComp?.reports?.[0];
+    setSelectedReportKey(nextReport?.reportKey || "");
+    setFormat(nextReport?.defaultFormat || nextReport?.formats?.[0] || "pdf");
+  };
+
+  const handleReportChange = (nextReportKey: string) => {
+    setSelectedReportKey(nextReportKey);
+    setSelectedFilters({});
+    const nextReport = reports.find((r) => r.reportKey === nextReportKey);
+    if (nextReport) {
+      setFormat(nextReport.defaultFormat || nextReport.formats?.[0] || "pdf");
+    }
+  };
+
+  const handleFilterChange = (filterKey: string, value: string) => {
+    const nextFilters: Record<string, string> = { ...selectedFilters };
+    if (value) {
+      nextFilters[filterKey] = value;
+    } else {
+      delete nextFilters[filterKey];
+    }
+
+    const childKeysToReset: string[] = [];
+    if (filterKey === "client_id") {
+      delete nextFilters.site_id;
+      delete nextFilters.user_id;
+      if (activeExtraFilters.includes("site_id")) childKeysToReset.push("site_id");
+      if (activeExtraFilters.includes("user_id")) childKeysToReset.push("user_id");
+    } else if (filterKey === "site_id") {
+      delete nextFilters.user_id;
+      if (activeExtraFilters.includes("user_id")) childKeysToReset.push("user_id");
+    } else if (filterKey === "type_id") {
+      delete nextFilters.location_id;
+      delete nextFilters.cleaner_id;
+      if (activeExtraFilters.includes("location_id")) childKeysToReset.push("location_id");
+      if (activeExtraFilters.includes("cleaner_id")) childKeysToReset.push("cleaner_id");
+    } else if (filterKey === "location_id") {
+      delete nextFilters.cleaner_id;
+      if (activeExtraFilters.includes("cleaner_id")) childKeysToReset.push("cleaner_id");
+    }
+
+    setSelectedFilters(nextFilters);
+
+    if (activeCompany) {
+      for (const childKey of childKeysToReset) {
+        void fetchFilterOptions(
+          portalKey,
+          phone.trim(),
+          activeCompany.companyId,
+          childKey,
+          getParentFiltersForKey(childKey, nextFilters)
+        );
+      }
     }
   };
 
@@ -482,6 +633,11 @@ function ReportTesterCard() {
     if (!activeCompany || !selectedReport) return;
     setGenerating(true);
     try {
+      const cleanFilters: Record<string, string> = {};
+      for (const key of activeExtraFilters) {
+        if (selectedFilters[key]) cleanFilters[key] = selectedFilters[key];
+      }
+
       const res = await apiClient.post<{
         success: boolean;
         data: { fileName: string; mimeType: string; downloadUrl: string };
@@ -490,7 +646,8 @@ function ReportTesterCard() {
         companyId: activeCompany.companyId,
         reportKey: selectedReport.reportKey,
         format,
-        ...(selectedReport.requiresDateRange ? { fromDate, toDate } : {}),
+        ...(requiresDateRange ? { fromDate, toDate } : {}),
+        filters: cleanFilters,
       });
 
       if (res.success && res.data?.downloadUrl) {
@@ -502,7 +659,7 @@ function ReportTesterCard() {
         window.open(res.data.downloadUrl, "_blank", "noopener,noreferrer");
       }
     } catch (err: any) {
-      toast.error(err?.message || "Failed to generate report");
+      toast.error(err?.response?.data?.message || err?.message || "Failed to generate report");
     } finally {
       setGenerating(false);
     }
@@ -562,9 +719,23 @@ function ReportTesterCard() {
         {contextData?.found && activeCompany && (
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-slate-900">{contextData.user?.name}</span>
-                <span className="text-slate-500"> · {activeCompany.companyName}</span>
+                {companies.length > 1 ? (
+                  <select
+                    value={activeCompany.companyId}
+                    onChange={(e) => handleCompanyChange(e.target.value)}
+                    className="h-7 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+                  >
+                    {companies.map((c) => (
+                      <option key={c.companyId} value={c.companyId}>
+                        {c.companyName} ({c.role})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="text-slate-500"> · {activeCompany.companyName}</span>
+                )}
               </div>
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Role: {activeCompany.role} · {reports.length} Reports
@@ -576,12 +747,12 @@ function ReportTesterCard() {
                 <Label className="text-xs font-semibold text-slate-700">Report</Label>
                 <select
                   value={selectedReport?.reportKey || ""}
-                  onChange={(e) => setSelectedReportKey(e.target.value)}
+                  onChange={(e) => handleReportChange(e.target.value)}
                   className="w-full h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
                 >
                   {reports.map((r) => (
                     <option key={r.reportKey} value={r.reportKey}>
-                      {r.title} {r.requiresDateRange ? "(Date Range)" : ""}
+                      {r.title} {r.requiresDateRange !== false ? "(Date Range)" : ""}
                     </option>
                   ))}
                 </select>
@@ -602,7 +773,7 @@ function ReportTesterCard() {
                 </select>
               </div>
 
-              {selectedReport?.requiresDateRange && (
+              {requiresDateRange && (
                 <>
                   <div className="sm:col-span-2 space-y-1.5">
                     <Label className="text-xs font-semibold text-slate-700">From</Label>
@@ -625,7 +796,7 @@ function ReportTesterCard() {
                 </>
               )}
 
-              <div className={selectedReport?.requiresDateRange ? "sm:col-span-12 flex justify-end" : "sm:col-span-5"}>
+              <div className={requiresDateRange ? "sm:col-span-12 flex justify-end" : "sm:col-span-5"}>
                 <Button
                   type="button"
                   onClick={handleGenerate}
@@ -637,6 +808,72 @@ function ReportTesterCard() {
                 </Button>
               </div>
             </div>
+
+            {selectedReport && (
+              <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-semibold text-slate-600">Extra Filters:</span>
+                  {activeExtraFilters.length === 0 ? (
+                    <span className="text-slate-500 italic">None required for this report</span>
+                  ) : (
+                    activeExtraFilters.map((fk) => (
+                      <span
+                        key={fk}
+                        className="px-2 py-0.5 rounded bg-white border border-slate-200 font-mono text-slate-700"
+                      >
+                        {fk}
+                      </span>
+                    ))
+                  )}
+                </div>
+
+                {activeExtraFilters.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {activeExtraFilters.map((fk) => {
+                      const opts = filterOptionsMap[fk] || [];
+                      const isLoading = loadingFilterKey === fk;
+                      return (
+                        <div key={fk} className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label className="text-[11px] font-semibold text-slate-700">
+                              {TESTER_FILTER_LABELS[fk] || fk}
+                            </Label>
+                            <button
+                              type="button"
+                              disabled={isLoading}
+                              onClick={() =>
+                                void fetchFilterOptions(
+                                  portalKey,
+                                  phone.trim(),
+                                  activeCompany.companyId,
+                                  fk,
+                                  getParentFiltersForKey(fk, selectedFilters)
+                                )
+                              }
+                              className="text-[11px] font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                            >
+                              {isLoading ? "Loading..." : "Load Options"}
+                            </button>
+                          </div>
+                          <select
+                            value={selectedFilters[fk] || ""}
+                            onChange={(e) => handleFilterChange(fk, e.target.value)}
+                            className="w-full h-8 px-2.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800"
+                          >
+                            <option value="">All ({TESTER_FILTER_LABELS[fk] || fk})</option>
+                            {opts.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {lastDownload && (
               <div className="text-xs flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
