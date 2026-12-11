@@ -65,7 +65,7 @@ type NavItem = {
 };
 
 const desktopTriggerClass =
-  "w-full justify-center group-hover:justify-start h-11 px-0 group-hover:px-4 rounded-xl data-[state=active]:bg-slate-900 data-[state=active]:text-white hover:bg-slate-100 transition-all duration-200 relative overflow-hidden group/item";
+  "w-full justify-center group-hover:justify-start h-9 px-0 group-hover:px-3.5 rounded-xl data-[state=active]:bg-slate-900 data-[state=active]:text-white hover:bg-slate-100 transition-all duration-200 relative overflow-hidden group/item";
 
 const mobileButtonClass =
   "w-full justify-start text-xs font-bold uppercase tracking-wide h-11 rounded-xl transition-all duration-200";
@@ -185,7 +185,7 @@ export function DashboardNavigation({
         value={item.value}
         className={cn(
           getDesktopToneClass(item),
-          "relative overflow-hidden group/item h-11"
+          "relative overflow-hidden group/item h-9"
         )}
       >
         <div className="absolute inset-y-0 left-0 w-1 bg-indigo-500 transform -translate-x-full group-hover/item:translate-x-0 transition-transform duration-300 z-10" />

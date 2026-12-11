@@ -90,7 +90,7 @@ import {
 import DefaultersLedgerView from "@/components/dashboard/DefaultersLedgerView";
 
 const TabLoader = ({ text }: { text: string }) => (
-  <div className="flex min-h-[260px] items-center justify-center rounded-2xl border border-slate-200/80 bg-white/80 p-8 shadow-sm">
+  <div className="flex min-h-[60vh] items-center justify-center rounded-2xl border border-slate-200/60 bg-white/90 p-8 shadow-sm">
     <LoadingSpinner text={text} />
   </div>
 );

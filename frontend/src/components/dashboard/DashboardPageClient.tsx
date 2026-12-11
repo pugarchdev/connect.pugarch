@@ -3564,7 +3564,7 @@ function DashboardPageClientContent() {
           onValueChange={handleTabChange}
           className="space-y-3 sm:space-y-6"
         >
-          <div className="flex gap-4">
+          <div className="flex items-start gap-4">
             <DashboardNavigation
               user={user}
               activeTab={activeTab}
@@ -3594,18 +3594,20 @@ function DashboardPageClientContent() {
               onProfileClick={handleProfileToggle}
             />
             <div className="flex-1 min-w-0 relative">
-              {(isTabLoading || (Boolean(isViewingCompany) && !company)) ? (
-                <div className="flex min-h-[360px] items-center justify-center rounded-2xl border border-slate-200/80 bg-white/80 p-8 shadow-sm">
-                  <LoadingSpinner
-                    text={
-                      Boolean(isViewingCompany) && !company
-                        ? "Loading company workspace..."
-                        : `Loading ${activeTab.replace(/[-_]/g, " ")}...`
-                    }
-                  />
+              {(isTabLoading || (Boolean(isViewingCompany) && !company)) && (
+                <div className="fixed inset-0 z-40 flex items-center justify-center bg-white/80 backdrop-blur-[2px]">
+                  <div className="rounded-2xl border border-slate-200 bg-white px-8 py-6 shadow-xl">
+                    <LoadingSpinner
+                      text={
+                        Boolean(isViewingCompany) && !company
+                          ? "Loading company workspace..."
+                          : `Loading ${activeTab.replace(/[-_]/g, " ")}...`
+                      }
+                    />
+                  </div>
                 </div>
-              ) : (
-                <DashboardTabPanels
+              )}
+              <DashboardTabPanels
               {...{
                 activeTab,
                 analyticsFilters,
@@ -3776,7 +3778,6 @@ function DashboardPageClientContent() {
                 users,
               }}
             />
-              )}
             </div>
           </div>
         </Tabs>
