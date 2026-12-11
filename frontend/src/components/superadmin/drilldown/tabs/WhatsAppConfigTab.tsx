@@ -365,20 +365,30 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
     }
   };
 
-  const handleLoadMetaFlows = async () => {
+  const handleLoadMetaFlows = async (silent = false) => {
     if (!config?._id) return;
     try {
       setLoadingMetaFlows(true);
       const res = await whatsappAPI.listReportFlows(config._id);
       const list = Array.isArray(res?.data) ? res.data : [];
       setMetaFlows(list);
-      toast.success(`Loaded ${list.length} Meta Flow(s)`);
+      if (!silent) {
+        toast.success(`Loaded ${list.length} Meta Flow(s)`);
+      }
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || error?.message || "Failed to load Meta Flows");
+      if (!silent) {
+        toast.error(error?.response?.data?.message || error?.message || "Failed to load Meta Flows");
+      }
     } finally {
       setLoadingMetaFlows(false);
     }
   };
+
+  useEffect(() => {
+    if (config?._id && (config?.wabaId || config?.businessAccountId)) {
+      handleLoadMetaFlows(true);
+    }
+  }, [config?._id, config?.wabaId, config?.businessAccountId]);
 
   const handleSelectMetaFlow = (selectedId: string) => {
     const matched = metaFlows.find((f) => f.id === selectedId);
@@ -920,7 +930,7 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                       size="sm"
                       variant="outline"
                       disabled={loadingMetaFlows || publishingReportFlow}
-                      onClick={handleLoadMetaFlows}
+                      onClick={() => handleLoadMetaFlows(false)}
                       className="gap-1.5"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${loadingMetaFlows ? "animate-spin" : ""}`} />

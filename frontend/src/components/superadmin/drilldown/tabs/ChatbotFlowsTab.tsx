@@ -13,6 +13,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiClient } from "@/lib/api/client";
 import { chatbotFlowApi } from "@/lib/api/chatbotFlow";
+import { whatsappAPI, MetaFlowSummary } from "@/lib/api/whatsapp";
 import { toast } from "react-hot-toast";
 import { useQueryCache } from "@/lib/query/cache";
 import {
@@ -78,9 +79,13 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
   const [whatsappConfig, setWhatsappConfig] = useState<any>(cachedWhatsappConfig || null);
   const [hasDefaultFlows, setHasDefaultFlows] = useState<boolean>(false);
   const [checkingDefaults, setCheckingDefaults] = useState(false);
-  const [activeTab, setActiveTab] = useState<"your-flows" | "templates">(
+  const [activeTab, setActiveTab] = useState<"your-flows" | "templates" | "meta-flows">(
     "your-flows",
   );
+  const [metaFlows, setMetaFlows] = useState<MetaFlowSummary[]>([]);
+  const [loadingMetaFlows, setLoadingMetaFlows] = useState(false);
+  const [metaFlowsError, setMetaFlowsError] = useState<string | null>(null);
+  const [activatingMetaFlowId, setActivatingMetaFlowId] = useState<string | null>(null);
 
   // Per-button loading: stores { flowId, action } for the currently-loading button
   const [loadingAction, setLoadingAction] = useState<{
@@ -144,6 +149,57 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
       setWhatsappConfig(cachedWhatsappConfig);
     }
   }, [cachedWhatsappConfig]);
+
+  const fetchMetaFlows = useCallback(async (configId?: string) => {
+    const id = configId || whatsappConfig?._id;
+    if (!id) return;
+    setLoadingMetaFlows(true);
+    setMetaFlowsError(null);
+    try {
+      const res = await whatsappAPI.listReportFlows(id);
+      if (res?.success && Array.isArray(res.data)) {
+        setMetaFlows(res.data);
+      } else {
+        setMetaFlows([]);
+      }
+    } catch (err: any) {
+      setMetaFlowsError(getErrorMessage(err, "Failed to load Meta Flows"));
+    } finally {
+      setLoadingMetaFlows(false);
+    }
+  }, [whatsappConfig?._id]);
+
+  useEffect(() => {
+    if (whatsappConfig?._id) {
+      fetchMetaFlows(whatsappConfig._id);
+    }
+  }, [whatsappConfig?._id, fetchMetaFlows]);
+
+  const handleSetActiveMetaFlow = async (flow: MetaFlowSummary) => {
+    if (!whatsappConfig?._id || activatingMetaFlowId) return;
+    setActivatingMetaFlowId(flow.id);
+    try {
+      const existingReportCfg = whatsappConfig.reportFlowConfig || {};
+      const nextReportCfg = {
+        ...existingReportCfg,
+        enabled: true,
+        flowId: flow.id,
+        flowName: flow.name,
+        flowMode: String(flow.status || "").toUpperCase() === "PUBLISHED" ? "published" : "draft",
+      };
+      await whatsappAPI.updateConfig(whatsappConfig._id, {
+        reportFlowConfig: nextReportCfg,
+      });
+      setWhatsappConfig((prev: any) =>
+        prev ? { ...prev, reportFlowConfig: nextReportCfg } : prev,
+      );
+      toast.success(`Active Meta Flow set to "${flow.name}" (${flow.id})`);
+    } catch (err: any) {
+      toast.error(getErrorMessage(err, "Failed to update active Meta Flow"));
+    } finally {
+      setActivatingMetaFlowId(null);
+    }
+  };
 
   const checkDefaults = useCallback(async () => {
     if (!companyId) return;
@@ -840,6 +896,14 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
               >
                 Templates ({templateFlows.length})
               </TabsTrigger>
+              {whatsappConfig?._id && (
+                <TabsTrigger
+                  value="meta-flows"
+                  className="flex-1 sm:flex-none px-4 sm:px-6 h-8 rounded-lg text-[12px] sm:text-[14px] font-black uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm whitespace-nowrap"
+                >
+                  Meta Flows ({metaFlows.length})
+                </TabsTrigger>
+              )}
             </TabsList>
           </div>
 
@@ -1218,6 +1282,117 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
                 </Card>
               );
             })
+          )}
+        </TabsContent>
+
+        <TabsContent value="meta-flows" className="space-y-4 pt-2">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h4 className="text-sm font-bold text-slate-800">
+                Meta WhatsApp Flows (WABA)
+              </h4>
+              <p className="text-xs text-slate-500">
+                All interactive WhatsApp Flows registered on this company&apos;s Meta Business Account.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loadingMetaFlows}
+              onClick={() => fetchMetaFlows()}
+              className="gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingMetaFlows ? "animate-spin" : ""}`} />
+              {loadingMetaFlows ? "Syncing..." : "Refresh Meta Flows"}
+            </Button>
+          </div>
+
+          {loadingMetaFlows && metaFlows.length === 0 ? (
+            <div className="flex min-h-[220px] items-center justify-center rounded-2xl border border-slate-200 bg-white">
+              <LoadingSpinner text="Loading Meta WhatsApp Flows..." />
+            </div>
+          ) : metaFlowsError ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-6 text-center">
+              <p className="text-xs font-bold text-rose-700">{metaFlowsError}</p>
+            </div>
+          ) : metaFlows.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-8 text-center">
+              <p className="text-xs font-semibold text-slate-500">
+                No Meta WhatsApp Flows found on this WABA.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {metaFlows.map((flow) => {
+                const isActiveMetaFlow =
+                  whatsappConfig?.reportFlowConfig?.flowId === flow.id;
+                const isPublished =
+                  String(flow.status || "").toUpperCase() === "PUBLISHED";
+                const isActivating = activatingMetaFlowId === flow.id;
+
+                return (
+                  <Card
+                    key={flow.id}
+                    className={`rounded-xl border shadow-sm transition-all ${
+                      isActiveMetaFlow
+                        ? "border-indigo-300 bg-indigo-50/20"
+                        : "border-slate-200 bg-white"
+                    }`}
+                  >
+                    <CardHeader className="p-4 pb-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <CardTitle className="text-sm font-bold text-slate-900 truncate">
+                          {flow.name}
+                        </CardTitle>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                            isPublished
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-amber-100 text-amber-700"
+                          }`}
+                        >
+                          {flow.status || "DRAFT"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-mono text-slate-500">
+                        ID: {flow.id}
+                      </p>
+                    </CardHeader>
+                    <CardContent className="p-4 pt-2 space-y-3">
+                      {flow.endpoint_uri && (
+                        <p className="text-[11px] text-slate-600 truncate" title={flow.endpoint_uri}>
+                          Endpoint: <span className="font-mono">{flow.endpoint_uri}</span>
+                        </p>
+                      )}
+                      {isActiveMetaFlow ? (
+                        <div className="flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600/10 py-2 text-xs font-bold text-indigo-700">
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          Active Report Flow
+                        </div>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={Boolean(activatingMetaFlowId)}
+                          onClick={() => handleSetActiveMetaFlow(flow)}
+                          className="w-full bg-slate-900 hover:bg-black text-white h-8 text-xs font-bold"
+                        >
+                          {isActivating ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                              Activating...
+                            </>
+                          ) : (
+                            "Set as Active Flow"
+                          )}
+                        </Button>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
           )}
         </TabsContent>
       </Tabs>

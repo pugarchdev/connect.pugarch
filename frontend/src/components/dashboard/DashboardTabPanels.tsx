@@ -89,47 +89,58 @@ import {
 } from "@/lib/tenant-config";
 import DefaultersLedgerView from "@/components/dashboard/DefaultersLedgerView";
 
+const TabLoader = ({ text }: { text: string }) => (
+  <div className="flex min-h-[260px] items-center justify-center rounded-2xl border border-slate-200/80 bg-white/80 p-8 shadow-sm">
+    <LoadingSpinner text={text} />
+  </div>
+);
+
 const LazyRoleManagement = dynamic(
   () => import("@/components/roles/RoleManagement"),
   {
-    loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
+    loading: () => <TabLoader text="Loading Roles & Permissions..." />,
   },
 );
 
 const LazyWhatsAppConfigTab = dynamic(
   () => import("@/components/superadmin/drilldown/tabs/WhatsAppConfigTab"),
   {
-    loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
+    loading: () => <TabLoader text="Loading WhatsApp Configuration..." />,
   },
 );
 
 const LazyEmailConfigTab = dynamic(
   () => import("@/components/superadmin/drilldown/tabs/EmailConfigTab"),
   {
-    loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
+    loading: () => <TabLoader text="Loading Email Configuration..." />,
   },
 );
 
-import SaafaiFsmIntegrationTab from "@/components/superadmin/SaafaiFsmIntegrationTab";
+const SaafaiFsmIntegrationTab = dynamic(
+  () => import("@/components/superadmin/SaafaiFsmIntegrationTab"),
+  {
+    loading: () => <TabLoader text="Loading Saafai & FSM Integrations..." />,
+  },
+);
 
 const LazyVoiceConfigTab = dynamic(
   () => import("@/components/superadmin/drilldown/tabs/VoiceConfigTab"),
   {
-    loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
+    loading: () => <TabLoader text="Loading Voice AI Configuration..." />,
   },
 );
 
 const LazyChatbotFlowsTab = dynamic(
   () => import("@/components/superadmin/drilldown/tabs/ChatbotFlowsTab"),
   {
-    loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
+    loading: () => <TabLoader text="Loading Flows & Meta Flows..." />,
   },
 );
 
 const LazyNotificationManagement = dynamic(
   () => import("@/components/superadmin/drilldown/NotificationManagement"),
   {
-    loading: () => <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />,
+    loading: () => <TabLoader text="Loading Notifications..." />,
   },
 );
 

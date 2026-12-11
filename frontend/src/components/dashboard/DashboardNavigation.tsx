@@ -9,6 +9,7 @@ import {
   Layers,
   LayoutGrid,
   Link2,
+  Loader2,
   LocateFixed,
   Mail,
   MessageSquare,
@@ -47,6 +48,7 @@ type DashboardNavigationProps = {
   hasGrievanceModule: boolean;
   hasLeadCaptureModule: boolean;
   refreshing: boolean;
+  isTabLoading?: boolean;
   onRefresh: () => void;
   onTabChange: (value: string) => void;
   onCloseMobileMenu: () => void;
@@ -86,6 +88,7 @@ export function DashboardNavigation({
   hasGrievanceModule,
   hasLeadCaptureModule,
   refreshing,
+  isTabLoading = false,
   onRefresh,
   onTabChange,
   onCloseMobileMenu,
@@ -175,6 +178,7 @@ export function DashboardNavigation({
   const renderDesktopItem = (item: NavItem) => {
     const Icon = item.icon;
     const isSpecial = item.tone === "rose" || item.tone === "emerald";
+    const showItemLoader = isTabLoading && activeTab === item.value;
     return (
       <TabsTrigger
         key={item.value}
@@ -185,7 +189,11 @@ export function DashboardNavigation({
         )}
       >
         <div className="absolute inset-y-0 left-0 w-1 bg-indigo-500 transform -translate-x-full group-hover/item:translate-x-0 transition-transform duration-300 z-10" />
-        <Icon className="w-5 h-5 shrink-0 transition-transform group-hover/item:scale-110 relative z-20" />
+        {showItemLoader ? (
+          <Loader2 className="w-5 h-5 shrink-0 animate-spin text-indigo-400 relative z-20" />
+        ) : (
+          <Icon className="w-5 h-5 shrink-0 transition-transform group-hover/item:scale-110 relative z-20" />
+        )}
         <span
           className={cn(
             isSpecial
@@ -222,8 +230,8 @@ export function DashboardNavigation({
 
   return (
     <>
-      <aside className="hidden md:block sticky top-[84px] self-start z-30 w-[72px] hover:w-[260px] transition-[width] duration-300 ease-out group/sidebar">
-        <div className="group w-full h-full rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-sm shadow-sm overflow-hidden flex flex-col transition-all duration-300 ease-out">
+      <aside className="hidden md:block sticky top-[84px] self-start z-30 w-[72px] hover:w-[260px] max-h-[calc(100vh-100px)] transition-[width] duration-300 ease-out group/sidebar">
+        <div className="group w-full max-h-[calc(100vh-100px)] rounded-2xl border border-slate-200 bg-white/95 backdrop-blur-sm shadow-sm overflow-y-auto overflow-x-hidden flex flex-col transition-all duration-300 ease-out custom-scrollbar">
           <div className="p-2 border-b border-slate-100">
             <Button
               onClick={onRefresh}
