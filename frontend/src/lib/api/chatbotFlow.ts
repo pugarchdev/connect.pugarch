@@ -39,6 +39,9 @@ export const chatbotFlowApi = {
   
   activateFlow: (id: string) => 
     apiClient.post(`/chatbot-flows/${id}/activate`),
+
+  deactivateFlow: (id: string) =>
+    apiClient.post(`/chatbot-flows/${id}/deactivate`),
     
   generateDefaults: (companyId: string) =>
     apiClient.post(`/chatbot-flows/company/${companyId}/generate-defaults`),

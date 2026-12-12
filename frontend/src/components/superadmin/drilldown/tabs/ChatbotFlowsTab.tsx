@@ -209,6 +209,59 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
     }
   };
 
+  const handleDisableMetaFlow = async (target: "report" | "grievance") => {
+    if (!whatsappConfig?._id || activatingMetaFlowId) return;
+    setActivatingMetaFlowId(`disable:${target}`);
+    try {
+      const configKey = target === "grievance" ? "grievanceFlowConfig" : "reportFlowConfig";
+      const existingFlowCfg = whatsappConfig[configKey] || {};
+      const nextFlowCfg = {
+        ...existingFlowCfg,
+        enabled: false,
+        flowId: "",
+        flowName: "",
+      };
+      await whatsappAPI.updateConfig(whatsappConfig._id, {
+        [configKey]: nextFlowCfg,
+      });
+      setWhatsappConfig((prev: any) =>
+        prev ? { ...prev, [configKey]: nextFlowCfg } : prev,
+      );
+      invalidate(JSON.stringify(["whatsapp-config", companyId]));
+      toast.success(
+        `${target === "grievance" ? "Grievance" : "Report"} Meta Flow disabled`,
+      );
+    } catch (err: any) {
+      toast.error(getErrorMessage(err, "Failed to disable Meta Flow"));
+    } finally {
+      setActivatingMetaFlowId(null);
+    }
+  };
+
+  const handleDeactivateFlow = async (flowId: string) => {
+    const lockKey = `deactivate:${flowId}`;
+    if (inFlightLocksRef.current.has(lockKey)) return;
+    inFlightLocksRef.current.add(lockKey);
+    setLoadingAction({ flowId, action: "deactivate" });
+    try {
+      const res = await chatbotFlowApi.deactivateFlow(flowId);
+      if (res?.success) {
+        applyFlowsMutation((prev) =>
+          prev.map((f) => (f._id === flowId ? { ...f, isActive: false } : f)),
+        );
+        invalidate(JSON.stringify(["whatsapp-config", companyId]));
+        toast.success("Flow undeployed successfully");
+      } else {
+        throw new Error(res?.message || "Failed to undeploy flow");
+      }
+    } catch (err: any) {
+      toast.error(getErrorMessage(err, "Failed to undeploy flow"));
+    } finally {
+      inFlightLocksRef.current.delete(lockKey);
+      if (isMountedRef.current) setLoadingAction(null);
+    }
+  };
+
   const checkDefaults = useCallback(async () => {
     if (!companyId) return;
     try {
@@ -1192,9 +1245,28 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
                         )) || <span className="italic">N/A</span>}
                       </div>
                       {flow.isActive ? (
-                        <div className="flex items-center justify-center gap-1 px-2.5 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[12px] sm:text-[14px] font-black uppercase tracking-widest w-full sm:w-auto">
-                          <CheckCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5" />{" "}
-                          Deployed Matrix
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                          <div className="flex items-center justify-center gap-1 px-2.5 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[12px] sm:text-[13px] font-black uppercase tracking-widest">
+                            <CheckCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5" />{" "}
+                            Deployed Matrix
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleDeactivateFlow(flow._id)}
+                            disabled={rowBusy || Boolean(loadingAction)}
+                            className="h-8 px-3 rounded-lg border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-bold text-xs uppercase tracking-wider"
+                          >
+                            {isActionLoading(flow._id, "deactivate") ? (
+                              <>
+                                <Loader2 className="w-3 h-3 mr-1.5 animate-spin" />
+                                Removing...
+                              </>
+                            ) : (
+                              "Undeploy"
+                            )}
+                          </Button>
                         </div>
                       ) : (
                         <Button
@@ -1437,15 +1509,36 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
                       </CardHeader>
                       <CardContent className="p-4 pt-2 space-y-2.5">
                         {isActive ? (
-                          <div
-                            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold ${
-                              isGrievanceCategory
-                                ? "bg-emerald-600/10 text-emerald-700"
-                                : "bg-indigo-600/10 text-indigo-700"
-                            }`}
-                          >
-                            <CheckCircle className="w-3.5 h-3.5" />
-                            {isGrievanceCategory ? "Active Grievance Flow" : "Active Report Flow"}
+                          <div className="flex items-center gap-2">
+                            <div
+                              className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold ${
+                                isGrievanceCategory
+                                  ? "bg-emerald-600/10 text-emerald-700"
+                                  : "bg-indigo-600/10 text-indigo-700"
+                              }`}
+                            >
+                              <CheckCircle className="w-3.5 h-3.5" />
+                              {isGrievanceCategory ? "Active Grievance Flow" : "Active Report Flow"}
+                            </div>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={Boolean(activatingMetaFlowId)}
+                              onClick={() =>
+                                handleDisableMetaFlow(
+                                  isGrievanceCategory ? "grievance" : "report",
+                                )
+                              }
+                              className="h-8 px-2.5 border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold shrink-0"
+                            >
+                              {activatingMetaFlowId ===
+                              `disable:${isGrievanceCategory ? "grievance" : "report"}` ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                "Disable"
+                              )}
+                            </Button>
                           </div>
                         ) : (
                           <Button

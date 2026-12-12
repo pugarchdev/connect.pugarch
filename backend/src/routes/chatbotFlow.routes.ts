@@ -1128,6 +1128,54 @@ router.post('/:id/activate', authenticate, requireSuperAdmin, async (req: Reques
 });
 
 /**
+ * @route   POST /api/chatbot-flows/:id/deactivate
+ * @desc    Deactivate (undeploy) a chatbot flow and remove it from activeFlows
+ * @access  Private/SuperAdmin
+ */
+router.post('/:id/deactivate', authenticate, requireSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid flow ID'
+      });
+    }
+
+    const flow = await ChatbotFlow.findById(id);
+    if (!flow) {
+      return res.status(404).json({
+        success: false,
+        message: 'Flow not found'
+      });
+    }
+
+    flow.isActive = false;
+    await flow.save();
+
+    await CompanyWhatsAppConfig.updateMany(
+      { companyId: flow.companyId },
+      { $pull: { activeFlows: flow._id } }
+    );
+
+    await FlowCacheService.invalidateCompanyCache(flow.companyId.toString());
+
+    res.json({
+      success: true,
+      message: 'Flow deactivated successfully',
+      data: flow
+    });
+  } catch (error: any) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to deactivate flow',
+      error: error.message
+    });
+  }
+});
+
+/**
  * @route   POST /api/chatbot-flows/:id/set-active-flow
  * @desc    Atomically: activate this flow, deactivate all others, and replace
  *          the company's WhatsApp config activeFlows with ONLY this flow.
