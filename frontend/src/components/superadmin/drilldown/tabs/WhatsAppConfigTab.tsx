@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -50,6 +51,7 @@ interface WhatsAppConfigTabProps {
 }
 
 const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
+  const router = useRouter();
   const { data: config, isLoading: loadingConfig, refetch: refetchConfig } = useWhatsappConfig(companyId);
   const { invalidate } = useQueryCache();
 
@@ -791,119 +793,87 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
               </div>
             </div>
 
-            {/* Meta WhatsApp Flow (Dynamic Reports) */}
+            {/* Meta WhatsApp Flows (Infrastructure & Active Status) */}
             <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-sm font-bold text-slate-900">Meta WhatsApp Flow (Saafai / FSM Reports)</h4>
-                    {(configForm.reportFlowName || config?.reportFlowConfig?.flowName) && (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        {configForm.reportFlowName || config?.reportFlowConfig?.flowName}
-                      </span>
-                    )}
-                  </div>
+                  <h4 className="text-sm font-bold text-slate-900">Meta WhatsApp Flows</h4>
                   <p className="text-xs text-slate-500">
-                    Replaces multi-step chat menus with a 1–2 screen native WhatsApp form stored per company.
+                    Active Report and Grievance Meta Flows are managed in the Flows tab.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-4">
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={configForm.reportFlowSingleScreen}
-                      onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowSingleScreen: e.target.checked }))}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    Single-Screen Flow
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={configForm.reportFlowEnabled}
-                      onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowEnabled: e.target.checked }))}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    Enable Flow
-                  </label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => router.push(`/dashboard?companyId=${companyId}&tab=flows`)}
+                  className="gap-1.5 self-start sm:self-auto"
+                >
+                  Manage in Flows →
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-indigo-200 bg-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
+                      Active Report Flow
+                    </p>
+                    <p className="text-xs font-bold text-slate-800 truncate">
+                      {config?.reportFlowConfig?.enabled && config?.reportFlowConfig?.flowId
+                        ? config.reportFlowConfig.flowName || config.reportFlowConfig.flowId
+                        : "Disabled"}
+                    </p>
+                  </div>
+                  {config?.reportFlowConfig?.enabled && config?.reportFlowConfig?.flowId && (
+                    <span className="shrink-0 rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-mono text-indigo-700 border border-indigo-200">
+                      {config.reportFlowConfig.flowId}
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600">
+                      Active Grievance Flow
+                    </p>
+                    <p className="text-xs font-bold text-slate-800 truncate">
+                      {config?.grievanceFlowConfig?.enabled && config?.grievanceFlowConfig?.flowId
+                        ? config.grievanceFlowConfig.flowName || config.grievanceFlowConfig.flowId
+                        : "Disabled"}
+                    </p>
+                  </div>
+                  {config?.grievanceFlowConfig?.enabled && config?.grievanceFlowConfig?.flowId && (
+                    <span className="shrink-0 rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-mono text-emerald-700 border border-emerald-200">
+                      {config.grievanceFlowConfig.flowId}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Meta Flow ID</label>
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">
+                  Flow Endpoint URL (Paste in Meta Flows Editor)
+                </label>
+                <div className="relative flex items-center">
                   <input
                     type="text"
-                    value={configForm.reportFlowId}
-                    onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowId: e.target.value }))}
-                    className="w-full p-2.5 border rounded-xl text-xs bg-white border-indigo-200 text-slate-700 focus:ring-2 focus:ring-indigo-100"
-                    placeholder="e.g. 1985905269460388"
+                    readOnly
+                    value={flowEndpointUrl}
+                    className="w-full p-2.5 pr-10 border rounded-xl text-xs bg-white border-slate-200 text-slate-600"
                   />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Name</label>
-                  <input
-                    type="text"
-                    value={configForm.reportFlowName}
-                    onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowName: e.target.value }))}
-                    className="w-full p-2.5 border rounded-xl text-xs bg-white border-indigo-200 text-slate-700 focus:ring-2 focus:ring-indigo-100"
-                    placeholder="e.g. FSM & Saafai v2"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Mode</label>
-                  <select
-                    value={configForm.reportFlowMode}
-                    onChange={(e) => setConfigForm((prev) => ({ ...prev, reportFlowMode: e.target.value as "draft" | "published" }))}
-                    className="w-full p-2.5 border rounded-xl text-xs bg-white border-indigo-200 text-slate-700"
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(flowEndpointUrl, "flowEndpointUrl")}
+                    className="absolute right-2 p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                    title="Copy Flow Endpoint URL"
                   >
-                    <option value="draft">Draft (Testing)</option>
-                    <option value="published">Published (Live)</option>
-                  </select>
-                </div>
-
-                {!creatingNew && config?._id && metaFlows.length > 0 && (
-                  <div className="md:col-span-2 space-y-1.5">
-                    <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">
-                      Synced Meta Flows ({metaFlows.length})
-                    </label>
-                    <select
-                      value={metaFlows.some((f) => f.id === configForm.reportFlowId) ? configForm.reportFlowId : ""}
-                      onChange={(e) => {
-                        if (e.target.value) handleSelectMetaFlow(e.target.value);
-                      }}
-                      className="w-full p-2.5 border rounded-xl text-xs bg-white border-indigo-200 text-slate-700"
-                    >
-                      <option value="">Select a Meta Flow to wire...</option>
-                      {metaFlows.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name} ({f.status}) — {f.id}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="md:col-span-2 space-y-1.5">
-                  <label className="text-[12px] font-bold text-slate-500 uppercase tracking-wider">Flow Endpoint URL (Paste in Meta Flows Editor)</label>
-                  <div className="relative flex items-center">
-                    <input
-                      type="text"
-                      readOnly
-                      value={flowEndpointUrl}
-                      className="w-full p-2.5 pr-10 border rounded-xl text-xs bg-white border-slate-200 text-slate-600"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(flowEndpointUrl, "flowEndpointUrl")}
-                      className="absolute right-2 p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
-                      title="Copy Flow Endpoint URL"
-                    >
-                      {copiedField === "flowEndpointUrl" ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
+                    {copiedField === "flowEndpointUrl" ? (
+                      <Check className="w-3.5 h-3.5 text-green-500" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 </div>
               </div>
 
@@ -924,56 +894,21 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                       </>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={loadingMetaFlows || publishingReportFlow}
-                      onClick={() => handleLoadMetaFlows(false)}
-                      className="gap-1.5"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${loadingMetaFlows ? "animate-spin" : ""}`} />
-                      {loadingMetaFlows ? "Syncing Flows..." : "Sync Meta Flows"}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="default"
-                      disabled={publishingReportFlow || loadingMetaFlows}
-                      onClick={handlePublishV2Flow}
-                      className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
-                    >
-                      <UploadCloud className="w-3.5 h-3.5" />
-                      {publishingReportFlow ? "Publishing..." : "Create & Publish FSM & Saafai v2"}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={hasFlowChanges ? "default" : "outline"}
-                      disabled={savingFlowConfig || !hasFlowChanges}
-                      onClick={handleSaveFlowSettings}
-                      className="gap-1.5"
-                    >
-                      {!hasFlowChanges && !savingFlowConfig && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
-                      {savingFlowConfig ? "Saving..." : hasFlowChanges ? "Save Flow Settings" : "Saved"}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={registeringFlowKey}
-                      onClick={handleRegisterFlowKey}
-                      className="gap-1.5"
-                    >
-                      <Key className="w-3.5 h-3.5" />
-                      {registeringFlowKey
-                        ? "Registering..."
-                        : config?.reportFlowConfig?.keyRegisteredAt
-                        ? "Re-register Key with Meta"
-                        : "Generate & Register Key with Meta"}
-                    </Button>
-                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={registeringFlowKey}
+                    onClick={handleRegisterFlowKey}
+                    className="gap-1.5 self-start sm:self-auto"
+                  >
+                    <Key className="w-3.5 h-3.5" />
+                    {registeringFlowKey
+                      ? "Registering..."
+                      : config?.reportFlowConfig?.keyRegisteredAt
+                      ? "Re-register Key"
+                      : "Register Key with Meta"}
+                  </Button>
                 </div>
               )}
             </div>
