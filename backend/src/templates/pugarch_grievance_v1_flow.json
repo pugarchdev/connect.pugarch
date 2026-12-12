@@ -1,0 +1,146 @@
+{
+  "version": "6.0",
+  "data_api_version": "3.0",
+  "routing_model": {
+    "SUBMIT_GRIEVANCE": []
+  },
+  "screens": [
+    {
+      "id": "SUBMIT_GRIEVANCE",
+      "title": "Submit Grievance",
+      "terminal": true,
+      "data": {
+        "company_name": {
+          "type": "string",
+          "__example__": "PugArch Technology Pvt Ltd"
+        },
+        "default_name": {
+          "type": "string",
+          "__example__": ""
+        },
+        "default_department_id": {
+          "type": "string",
+          "__example__": "6aba689a7031dddad21f53d5"
+        },
+        "show_sub_department": {
+          "type": "boolean",
+          "__example__": true
+        },
+        "departments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "6aba689a7031dddad21f53d5",
+              "title": "Sales and management"
+            }
+          ]
+        },
+        "sub_departments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "NONE",
+              "title": "General"
+            }
+          ]
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextSubheading",
+            "text": "${data.company_name}"
+          },
+          {
+            "type": "TextInput",
+            "name": "citizen_name",
+            "label": "Your Full Name",
+            "input-type": "text",
+            "required": true,
+            "init-value": "${data.default_name}"
+          },
+          {
+            "type": "Dropdown",
+            "name": "department_id",
+            "label": "Department / Category",
+            "required": true,
+            "init-value": "${data.default_department_id}",
+            "data-source": "${data.departments}",
+            "on-select-action": {
+              "name": "data_exchange",
+              "payload": {
+                "event": "department_changed",
+                "department_id": "${form.department_id}"
+              }
+            }
+          },
+          {
+            "type": "If",
+            "condition": "${data.show_sub_department}",
+            "then": [
+              {
+                "type": "Dropdown",
+                "name": "sub_department_id",
+                "label": "Sub-Department (Optional)",
+                "required": false,
+                "init-value": "NONE",
+                "data-source": "${data.sub_departments}"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "location_address",
+            "label": "Location / Address (Optional)",
+            "input-type": "text",
+            "required": false
+          },
+          {
+            "type": "TextArea",
+            "name": "description",
+            "label": "Grievance Description",
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "Submit Grievance",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "flow_type": "grievance",
+                "citizen_name": "${form.citizen_name}",
+                "department_id": "${form.department_id}",
+                "sub_department_id": "${form.sub_department_id}",
+                "location_address": "${form.location_address}",
+                "description": "${form.description}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

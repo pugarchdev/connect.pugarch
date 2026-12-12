@@ -1,5 +1,8 @@
 import crypto from 'crypto';
 import CompanyWhatsAppConfig from '../models/CompanyWhatsAppConfig';
+import Company from '../models/Company';
+import Department from '../models/Department';
+import CitizenProfile from '../models/CitizenProfile';
 import { getRedisClient, isRedisConnected } from '../config/redis';
 import { logger } from '../config/logger';
 import { createAuditLog } from '../utils/auditLogger';
@@ -131,18 +134,39 @@ async function getConfiguredFlowEntries(): Promise<ConfiguredFlowKeyEntry[]> {
   }
   const configs = await CompanyWhatsAppConfig.find({
     isActive: true,
-    'reportFlowConfig.privateKey': { $exists: true, $ne: '' },
+    $or: [
+      { 'reportFlowConfig.privateKey': { $exists: true, $ne: '' } },
+      { 'grievanceFlowConfig.privateKey': { $exists: true, $ne: '' } },
+    ],
   })
-    .select('companyId reportFlowConfig.privateKey reportFlowConfig.singleScreen')
+    .select(
+      'companyId reportFlowConfig.privateKey reportFlowConfig.singleScreen grievanceFlowConfig.privateKey grievanceFlowConfig.singleScreen'
+    )
     .lean();
 
-  const entries: ConfiguredFlowKeyEntry[] = configs
-    .filter((cfg) => Boolean(cfg?.reportFlowConfig?.privateKey))
-    .map((cfg) => ({
-      privateKey: cfg.reportFlowConfig!.privateKey!,
-      singleScreen: Boolean(cfg.reportFlowConfig?.singleScreen),
-      companyId: cfg.companyId ? String(cfg.companyId) : '',
-    }));
+  const entries: ConfiguredFlowKeyEntry[] = [];
+  const seenKeys = new Set<string>();
+  for (const cfg of configs) {
+    const companyId = cfg.companyId ? String(cfg.companyId) : '';
+    const rKey = cfg?.reportFlowConfig?.privateKey;
+    if (rKey && !seenKeys.has(rKey)) {
+      seenKeys.add(rKey);
+      entries.push({
+        privateKey: rKey,
+        singleScreen: Boolean(cfg.reportFlowConfig?.singleScreen),
+        companyId,
+      });
+    }
+    const gKey = cfg?.grievanceFlowConfig?.privateKey;
+    if (gKey && !seenKeys.has(gKey)) {
+      seenKeys.add(gKey);
+      entries.push({
+        privateKey: gKey,
+        singleScreen: cfg.grievanceFlowConfig?.singleScreen !== false,
+        companyId,
+      });
+    }
+  }
 
   cachedPrivateKeys = { entries, expiresAt: Date.now() + KEY_CACHE_TTL_MS };
   return entries;
@@ -603,6 +627,110 @@ export async function buildFilterScreenData(params: {
   return baseData;
 }
 
+function parseGrievanceFlowToken(flowToken?: string): {
+  isGrievance: boolean;
+  companyId: string;
+  phone: string;
+} {
+  const raw = String(flowToken || '').trim();
+  if (raw.startsWith('grievance:')) {
+    const parts = raw.split(':');
+    return {
+      isGrievance: true,
+      companyId: (parts[1] || '').trim(),
+      phone: parts.slice(2).join(':').trim(),
+    };
+  }
+  return { isGrievance: false, companyId: '', phone: '' };
+}
+
+export async function buildGrievanceFlowScreenData(params: {
+  companyId: string;
+  companyName?: string;
+  phone?: string;
+  selectedDepartmentId?: string;
+}): Promise<Record<string, any>> {
+  const { companyId, companyName, phone, selectedDepartmentId } = params;
+
+  const [companyDoc, parentDepts, citizen] = await Promise.all([
+    companyName
+      ? Promise.resolve(null)
+      : Company.findById(companyId).select('name').lean().catch(() => null),
+    Department.find({
+      companyId,
+      isActive: true,
+      $or: [{ parentDepartmentId: null }, { parentDepartmentId: { $exists: false } }],
+    })
+      .select('_id name')
+      .sort({ name: 1 })
+      .lean(),
+    phone
+      ? CitizenProfile.findOne({
+          companyId,
+          $or: [{ phone_number: phone }, { phoneNumber: phone }],
+        })
+          .select('name')
+          .lean()
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const deptItems = toDropdownItems(
+    parentDepts.map((d: any) => ({ id: String(d._id), title: String(d.name || 'Department') }))
+  );
+  const departments =
+    deptItems.length > 0 ? deptItems : [{ id: 'GENERAL', title: 'General' }];
+
+  const validSelected =
+    selectedDepartmentId &&
+    departments.some((d) => d.id === String(selectedDepartmentId).trim())
+      ? String(selectedDepartmentId).trim()
+      : departments[0].id;
+
+  const subDepts =
+    validSelected && validSelected !== 'GENERAL'
+      ? await Department.find({
+          companyId,
+          isActive: true,
+          parentDepartmentId: validSelected,
+        })
+          .select('_id name')
+          .sort({ name: 1 })
+          .lean()
+      : [];
+
+  const subDeptItems = toDropdownItems(
+    subDepts.map((d: any) => ({ id: String(d._id), title: String(d.name || 'Sub-Department') }))
+  );
+
+  return {
+    company_name: String(companyName || (companyDoc as any)?.name || 'Submit Grievance').slice(0, 80),
+    default_name: String((citizen as any)?.name || '').trim().slice(0, 80),
+    default_department_id: validSelected,
+    show_sub_department: subDeptItems.length > 0,
+    departments,
+    sub_departments:
+      subDeptItems.length > 0
+        ? [{ id: 'NONE', title: 'General / Not Applicable' }, ...subDeptItems].slice(0, 200)
+        : [{ id: 'NONE', title: 'General' }],
+  };
+}
+
+export async function buildInitialGrievanceFlowScreen(
+  company: any,
+  phone: string
+): Promise<{ screen: string; data: Record<string, any> }> {
+  const data = await buildGrievanceFlowScreenData({
+    companyId: String(company._id),
+    companyName: company.name,
+    phone,
+  });
+  return {
+    screen: 'SUBMIT_GRIEVANCE',
+    data,
+  };
+}
+
 export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Promise<string> {
   const startedAt = Date.now();
   const { decryptedBody, aesKey, iv, singleScreen, configCompanyId } =
@@ -637,6 +765,30 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
       },
     }).catch(() => {});
     return encryptFlowResponse({ version: '3.0', data: { acknowledged: true } }, aesKey, iv);
+  }
+
+  const grievanceToken = parseGrievanceFlowToken(flow_token);
+  if (grievanceToken.isGrievance || screen === 'SUBMIT_GRIEVANCE') {
+    const targetCompanyId = grievanceToken.companyId || configCompanyId;
+    if (!targetCompanyId) {
+      throw new Error('Company ID missing for Grievance WhatsApp Flow');
+    }
+    const screenData = await buildGrievanceFlowScreenData({
+      companyId: targetCompanyId,
+      phone: grievanceToken.phone,
+      selectedDepartmentId:
+        action === 'data_exchange' ? String(data.department_id || '') : undefined,
+    });
+    logger.info(`⚡ [WhatsApp Flow] Grievance ${action}`, {
+      companyId: targetCompanyId,
+      showSubDept: screenData.show_sub_department,
+      elapsedMs: Date.now() - startedAt,
+    });
+    return encryptFlowResponse(
+      { version: '3.0', screen: 'SUBMIT_GRIEVANCE', data: screenData },
+      aesKey,
+      iv
+    );
   }
 
   const { portalKey: tokenPortal, phone } = parseFlowToken(flow_token);

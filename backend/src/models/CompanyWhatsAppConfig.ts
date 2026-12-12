@@ -95,6 +95,18 @@ export interface ICompanyWhatsAppConfig extends Document {
     publicKey?: string;
     keyRegisteredAt?: Date;
   };
+
+  // Meta WhatsApp Flow Configuration (single-form Grievance submission)
+  grievanceFlowConfig?: {
+    enabled: boolean;
+    flowId?: string;
+    flowName?: string;
+    flowMode?: 'draft' | 'published';
+    singleScreen?: boolean;
+    privateKey?: string;
+    publicKey?: string;
+    keyRegisteredAt?: Date;
+  };
 }
 
 const CompanyWhatsAppConfigSchema: Schema = new Schema(
@@ -213,6 +225,16 @@ const CompanyWhatsAppConfigSchema: Schema = new Schema(
       flowName: { type: String, trim: true },
       flowMode: { type: String, enum: ['draft', 'published'], default: 'draft' },
       singleScreen: { type: Boolean, default: false },
+      privateKey: { type: String },
+      publicKey: { type: String },
+      keyRegisteredAt: { type: Date }
+    },
+    grievanceFlowConfig: {
+      enabled: { type: Boolean, default: false },
+      flowId: { type: String, trim: true },
+      flowName: { type: String, trim: true },
+      flowMode: { type: String, enum: ['draft', 'published'], default: 'draft' },
+      singleScreen: { type: Boolean, default: true },
       privateKey: { type: String },
       publicKey: { type: String },
       keyRegisteredAt: { type: Date }

@@ -30,6 +30,10 @@ import {
   handleExternalReportGreetingExtension,
   handleExternalReportInteraction,
 } from "./whatsappExternalReportFlow";
+import {
+  launchGrievanceMetaFlow,
+  handleGrievanceFlowSubmission,
+} from "./whatsappGrievanceFlow";
 import { isPugarchCompany } from "./externalReportService";
 import {
   GrievanceStatus,
@@ -3666,6 +3670,33 @@ export async function processWhatsAppMessage(
     return;
   }
 
+  // ── 3a. Handle Single-Form Grievance Meta Flow triggers & nfm_reply submissions ──
+  if (buttonId === 'ext_report_flow_submit' && rawInput) {
+    try {
+      const parsedFlowPayload = JSON.parse(rawInput);
+      if (
+        parsedFlowPayload &&
+        typeof parsedFlowPayload === 'object' &&
+        (parsedFlowPayload.flow_type === 'grievance' ||
+          (parsedFlowPayload.description && parsedFlowPayload.department_id && !parsedFlowPayload.report_type && !parsedFlowPayload.fallback_report_type))
+      ) {
+        await handleGrievanceFlowSubmission(company, from, session, parsedFlowPayload);
+        return;
+      }
+    } catch {
+      // Fall through to report flow handler if not valid JSON
+    }
+  }
+
+  const normalizedGrievanceCmd = String(userInput || '').trim().toLowerCase();
+  if (
+    (buttonId === 'ext_grievance_open' ||
+      ['grievance', 'complaint', 'submit grievance', 'file grievance'].includes(normalizedGrievanceCmd)) &&
+    (await launchGrievanceMetaFlow(company, from, session))
+  ) {
+    return;
+  }
+
   // ── 3b. Handle PugArch Saafai/FSM external report interactions (including expired-session Flow/button recovery) ──
   const isExternalReportAction =
     session.data?.flowId === PUGARCH_EXTERNAL_REPORT_FLOW_ID ||
@@ -3814,11 +3845,14 @@ async function handleGreeting(
     await updateSession(session);
     const started = await handleExternalReportGreetingExtension(company, from, session);
     if (!started) {
-      await sendWhatsAppMessage(
-        company,
-        from,
-        "Sorry, your mobile number is not registered in any of the systems.",
-      );
+      const grievanceLaunched = await launchGrievanceMetaFlow(company, from, session);
+      if (!grievanceLaunched) {
+        await sendWhatsAppMessage(
+          company,
+          from,
+          "Sorry, your mobile number is not registered in any of the systems.",
+        );
+      }
     }
     return;
   }

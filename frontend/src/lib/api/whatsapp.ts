@@ -10,6 +10,7 @@ export interface MetaFlowSummary {
 }
 
 export interface PublishReportFlowPayload {
+  flowType?: "report" | "grievance";
   flowName?: string;
   endpointUri?: string;
   publish?: boolean;

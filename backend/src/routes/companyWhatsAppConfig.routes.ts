@@ -10,6 +10,7 @@ import { FlowCacheService } from '../services/flowCacheService';
 import { invalidateTenantL1Cache } from './whatsapp.routes';
 import { invalidateFlowKeyCache } from '../services/whatsappFlowService';
 import flowTemplateJson from '../templates/fsm_saafai_reports_v2_flow.json';
+import grievanceFlowTemplateJson from '../templates/pugarch_grievance_v1_flow.json';
 import { authenticate } from '../middleware/auth';
 import { requireSuperAdmin } from '../middleware/rbac';
 import { resolveAuthorizedCompanyId } from '../utils/accessControl';
@@ -161,6 +162,9 @@ function sanitizeConfigDocForResponse(config: any) {
   const plain = config?.toObject ? config.toObject() : { ...config };
   if (plain.reportFlowConfig) {
     plain.reportFlowConfig = sanitizeReportFlowConfigForResponse(plain.reportFlowConfig);
+  }
+  if (plain.grievanceFlowConfig) {
+    plain.grievanceFlowConfig = sanitizeReportFlowConfigForResponse(plain.grievanceFlowConfig);
   }
   return plain;
 }
@@ -405,6 +409,12 @@ router.post('/', authenticate, requireSuperAdmin, async (req: Request, res: Resp
           updateData.reportFlowConfig
         );
       }
+      if (updateData.grievanceFlowConfig && typeof updateData.grievanceFlowConfig === 'object') {
+        updateData.grievanceFlowConfig = mergeReportFlowConfigUpdate(
+          existing.grievanceFlowConfig,
+          updateData.grievanceFlowConfig
+        );
+      }
       
       Object.assign(existing, updateData);
       existing.updatedBy = user._id;
@@ -446,6 +456,9 @@ router.post('/', authenticate, requireSuperAdmin, async (req: Request, res: Resp
     const createData = sanitizeConfigPayload(req.body, false);
     if (createData.reportFlowConfig && typeof createData.reportFlowConfig === 'object') {
       createData.reportFlowConfig = mergeReportFlowConfigUpdate({}, createData.reportFlowConfig);
+    }
+    if (createData.grievanceFlowConfig && typeof createData.grievanceFlowConfig === 'object') {
+      createData.grievanceFlowConfig = mergeReportFlowConfigUpdate({}, createData.grievanceFlowConfig);
     }
 
     // Create new config
@@ -522,6 +535,12 @@ router.put('/:id', authenticate, requireSuperAdmin, async (req: Request, res: Re
       updateData.reportFlowConfig = mergeReportFlowConfigUpdate(
         config.reportFlowConfig,
         updateData.reportFlowConfig
+      );
+    }
+    if (updateData.grievanceFlowConfig && typeof updateData.grievanceFlowConfig === 'object') {
+      updateData.grievanceFlowConfig = mergeReportFlowConfigUpdate(
+        config.grievanceFlowConfig,
+        updateData.grievanceFlowConfig
       );
     }
 
@@ -1073,7 +1092,10 @@ router.post('/:id/report-flow/publish', authenticate, requireSuperAdmin, async (
   try {
     const user = (req as any).user;
     const body = req.body || {};
-    const flowName = String(body.flowName || DEFAULT_FLOW_NAME).trim() || DEFAULT_FLOW_NAME;
+    const flowType: 'report' | 'grievance' = body.flowType === 'grievance' ? 'grievance' : 'report';
+    const defaultNameForType = flowType === 'grievance' ? 'PugArch Grievance v1' : DEFAULT_FLOW_NAME;
+    const templateToUpload = flowType === 'grievance' ? grievanceFlowTemplateJson : flowTemplateJson;
+    const flowName = String(body.flowName || defaultNameForType).trim() || defaultNameForType;
     const requestedFlowId = typeof body.flowId === 'string' ? body.flowId.trim() : '';
     const publish = body.publish !== false;
     const singleScreen = body.singleScreen !== false;
@@ -1179,7 +1201,7 @@ router.post('/:id/report-flow/publish', authenticate, requireSuperAdmin, async (
       const formData = new FormData();
       formData.append('name', 'flow.json');
       formData.append('asset_type', 'FLOW_JSON');
-      formData.append('file', Buffer.from(JSON.stringify(flowTemplateJson), 'utf8'), {
+      formData.append('file', Buffer.from(JSON.stringify(templateToUpload), 'utf8'), {
         filename: 'flow.json',
         contentType: 'application/json',
       });
@@ -1308,17 +1330,22 @@ router.post('/:id/report-flow/publish', authenticate, requireSuperAdmin, async (
       }
     }
 
-    // 3. Persist reportFlowConfig & invalidate caches
-    config.reportFlowConfig = {
+    // 3. Persist reportFlowConfig or grievanceFlowConfig & invalidate caches
+    const savedFlowEntry = {
       enabled: true,
       flowId: targetFlowId,
       flowName: effectiveFlowName,
-      flowMode: effectiveStatus === 'PUBLISHED' ? 'published' : 'draft',
+      flowMode: (effectiveStatus === 'PUBLISHED' ? 'published' : 'draft') as 'published' | 'draft',
       singleScreen,
       privateKey,
       publicKey,
       keyRegisteredAt,
     };
+    if (flowType === 'grievance') {
+      config.grievanceFlowConfig = savedFlowEntry;
+    } else {
+      config.reportFlowConfig = savedFlowEntry;
+    }
     config.updatedBy = user?._id;
     await config.save();
 
@@ -1326,6 +1353,7 @@ router.post('/:id/report-flow/publish', authenticate, requireSuperAdmin, async (
     invalidateConfigCaches(config);
 
     const sanitizedReportFlowConfig = sanitizeReportFlowConfigForResponse(config.reportFlowConfig);
+    const sanitizedGrievanceFlowConfig = sanitizeReportFlowConfigForResponse(config.grievanceFlowConfig);
 
     return res.json({
       success: true,
@@ -1333,12 +1361,14 @@ router.post('/:id/report-flow/publish', authenticate, requireSuperAdmin, async (
         ? `Reused published Meta Flow "${effectiveFlowName}" (${targetFlowId})`
         : `Meta Flow "${effectiveFlowName}" (${targetFlowId}) ${effectiveStatus === 'PUBLISHED' ? 'published' : 'saved as draft'} and wired`,
       data: {
+        flowType,
         flowId: targetFlowId,
         flowName: effectiveFlowName,
         status: effectiveStatus,
         endpointUri: effectiveEndpointUri,
         reused,
         reportFlowConfig: sanitizedReportFlowConfig,
+        ...(sanitizedGrievanceFlowConfig ? { grievanceFlowConfig: sanitizedGrievanceFlowConfig } : {}),
       },
     });
   } catch (error: any) {
