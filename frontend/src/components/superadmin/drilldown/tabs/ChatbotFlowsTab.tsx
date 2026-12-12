@@ -1294,13 +1294,13 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
         </TabsContent>
 
         <TabsContent value="meta-flows" className="space-y-4 pt-2">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h4 className="text-sm font-bold text-slate-800">
                 Meta WhatsApp Flows (WABA)
               </h4>
               <p className="text-xs text-slate-500">
-                All interactive WhatsApp Flows registered on this company&apos;s Meta Business Account.
+                Manage your active Report Flow and Grievance Flow.
               </p>
             </div>
             <Button
@@ -1309,11 +1309,48 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
               size="sm"
               disabled={loadingMetaFlows}
               onClick={() => fetchMetaFlows()}
-              className="gap-1.5"
+              className="gap-1.5 self-start sm:self-auto"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingMetaFlows ? "animate-spin" : ""}`} />
               {loadingMetaFlows ? "Syncing..." : "Refresh Meta Flows"}
             </Button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 px-4 py-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
+                  Active Report Flow
+                </p>
+                <p className="text-xs font-bold text-slate-900 truncate">
+                  {whatsappConfig?.reportFlowConfig?.flowName ||
+                    metaFlows.find((f) => f.id === whatsappConfig?.reportFlowConfig?.flowId)?.name ||
+                    "Not Set"}
+                </p>
+              </div>
+              {whatsappConfig?.reportFlowConfig?.flowId && (
+                <span className="shrink-0 rounded bg-white px-2 py-0.5 text-[10px] font-mono text-indigo-700 border border-indigo-200">
+                  {whatsappConfig.reportFlowConfig.flowId}
+                </span>
+              )}
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 px-4 py-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600">
+                  Active Grievance Flow
+                </p>
+                <p className="text-xs font-bold text-slate-900 truncate">
+                  {whatsappConfig?.grievanceFlowConfig?.flowName ||
+                    metaFlows.find((f) => f.id === whatsappConfig?.grievanceFlowConfig?.flowId)?.name ||
+                    "Not Set"}
+                </p>
+              </div>
+              {whatsappConfig?.grievanceFlowConfig?.flowId && (
+                <span className="shrink-0 rounded bg-white px-2 py-0.5 text-[10px] font-mono text-emerald-700 border border-emerald-200">
+                  {whatsappConfig.grievanceFlowConfig.flowId}
+                </span>
+              )}
+            </div>
           </div>
 
           {loadingMetaFlows && metaFlows.length === 0 ? (
@@ -1332,100 +1369,113 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {metaFlows.map((flow) => {
-                const isActiveReportFlow =
-                  whatsappConfig?.reportFlowConfig?.flowId === flow.id;
-                const isActiveGrievanceFlow =
-                  whatsappConfig?.grievanceFlowConfig?.flowId === flow.id;
-                const isActiveAny = isActiveReportFlow || isActiveGrievanceFlow;
-                const isPublished =
-                  String(flow.status || "").toUpperCase() === "PUBLISHED";
-                const isActivatingReport = activatingMetaFlowId === `report:${flow.id}`;
-                const isActivatingGrievance = activatingMetaFlowId === `grievance:${flow.id}`;
+              {[...metaFlows]
+                .sort((a, b) => {
+                  const aActive =
+                    a.id === whatsappConfig?.reportFlowConfig?.flowId ||
+                    a.id === whatsappConfig?.grievanceFlowConfig?.flowId;
+                  const bActive =
+                    b.id === whatsappConfig?.reportFlowConfig?.flowId ||
+                    b.id === whatsappConfig?.grievanceFlowConfig?.flowId;
+                  if (aActive !== bActive) return aActive ? -1 : 1;
+                  return String(a.name || "").localeCompare(String(b.name || ""));
+                })
+                .map((flow) => {
+                  const isGrievanceCategory = /grievance/i.test(String(flow.name || ""));
+                  const isActiveReportFlow =
+                    whatsappConfig?.reportFlowConfig?.flowId === flow.id;
+                  const isActiveGrievanceFlow =
+                    whatsappConfig?.grievanceFlowConfig?.flowId === flow.id;
+                  const isActive = isGrievanceCategory
+                    ? isActiveGrievanceFlow
+                    : isActiveReportFlow;
+                  const isPublished =
+                    String(flow.status || "").toUpperCase() === "PUBLISHED";
+                  const isActivating =
+                    activatingMetaFlowId === `${isGrievanceCategory ? "grievance" : "report"}:${flow.id}`;
 
-                return (
-                  <Card
-                    key={flow.id}
-                    className={`rounded-xl border shadow-sm transition-all ${
-                      isActiveAny
-                        ? "border-indigo-300 bg-indigo-50/20"
-                        : "border-slate-200 bg-white"
-                    }`}
-                  >
-                    <CardHeader className="p-4 pb-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <CardTitle className="text-sm font-bold text-slate-900 truncate">
-                          {flow.name}
-                        </CardTitle>
-                        <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                            isPublished
-                              ? "bg-emerald-100 text-emerald-700"
-                              : "bg-amber-100 text-amber-700"
-                          }`}
-                        >
-                          {flow.status || "DRAFT"}
-                        </span>
-                      </div>
-                      <p className="text-[11px] font-mono text-slate-500">
-                        ID: {flow.id}
-                      </p>
-                    </CardHeader>
-                    <CardContent className="p-4 pt-2 space-y-2.5">
-                      {flow.endpoint_uri && (
-                        <p className="text-[11px] text-slate-600 truncate" title={flow.endpoint_uri}>
-                          Endpoint: <span className="font-mono">{flow.endpoint_uri}</span>
+                  return (
+                    <Card
+                      key={flow.id}
+                      className={`rounded-xl border shadow-sm transition-all ${
+                        isActive
+                          ? isGrievanceCategory
+                            ? "border-emerald-300 bg-emerald-50/20"
+                            : "border-indigo-300 bg-indigo-50/20"
+                          : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <CardHeader className="p-4 pb-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span
+                              className={`inline-block mb-1 rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                                isGrievanceCategory
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                              }`}
+                            >
+                              {isGrievanceCategory ? "Grievance Flow" : "Report Flow"}
+                            </span>
+                            <CardTitle className="text-sm font-bold text-slate-900 truncate">
+                              {flow.name}
+                            </CardTitle>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              isPublished
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-amber-100 text-amber-700"
+                            }`}
+                          >
+                            {flow.status || "DRAFT"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono text-slate-500">
+                          ID: {flow.id}
                         </p>
-                      )}
-                      {isActiveReportFlow && (
-                        <div className="flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600/10 py-1.5 text-xs font-bold text-indigo-700">
-                          <CheckCircle className="w-3.5 h-3.5" />
-                          Active Report Flow
-                        </div>
-                      )}
-                      {isActiveGrievanceFlow && (
-                        <div className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600/10 py-1.5 text-xs font-bold text-emerald-700">
-                          <CheckCircle className="w-3.5 h-3.5" />
-                          Active Grievance Flow
-                        </div>
-                      )}
-                      <div className="flex gap-2">
-                        {!isActiveReportFlow && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={Boolean(activatingMetaFlowId)}
-                            onClick={() => handleSetActiveMetaFlow(flow, "report")}
-                            className="flex-1 h-8 text-[11px] font-bold"
+                      </CardHeader>
+                      <CardContent className="p-4 pt-2 space-y-2.5">
+                        {isActive ? (
+                          <div
+                            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold ${
+                              isGrievanceCategory
+                                ? "bg-emerald-600/10 text-emerald-700"
+                                : "bg-indigo-600/10 text-indigo-700"
+                            }`}
                           >
-                            {isActivatingReport ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              "Set Report"
-                            )}
-                          </Button>
-                        )}
-                        {!isActiveGrievanceFlow && (
+                            <CheckCircle className="w-3.5 h-3.5" />
+                            {isGrievanceCategory ? "Active Grievance Flow" : "Active Report Flow"}
+                          </div>
+                        ) : (
                           <Button
                             type="button"
                             size="sm"
                             disabled={Boolean(activatingMetaFlowId)}
-                            onClick={() => handleSetActiveMetaFlow(flow, "grievance")}
-                            className="flex-1 bg-slate-900 hover:bg-black text-white h-8 text-[11px] font-bold"
+                            onClick={() =>
+                              handleSetActiveMetaFlow(
+                                flow,
+                                isGrievanceCategory ? "grievance" : "report",
+                              )
+                            }
+                            className="w-full bg-slate-900 hover:bg-black text-white h-8 text-xs font-bold"
                           >
-                            {isActivatingGrievance ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
+                            {isActivating ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                Activating...
+                              </>
+                            ) : isGrievanceCategory ? (
+                              "Set as Active Grievance Flow"
                             ) : (
-                              "Set Grievance"
+                              "Set as Active Report Flow"
                             )}
                           </Button>
                         )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
             </div>
           )}
         </TabsContent>
