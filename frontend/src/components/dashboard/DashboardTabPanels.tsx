@@ -5440,7 +5440,10 @@ export function DashboardTabPanels(props: DashboardTabPanelsProps) {
                       </TabsContent>
 
                       <TabsContent value="whatsapp" className="space-y-4">
-                        <LazyWhatsAppConfigTab companyId={companyIdParam} />
+                        <LazyWhatsAppConfigTab
+                          companyId={companyIdParam}
+                          onManageFlows={() => setActiveTab("flows")}
+                        />
                       </TabsContent>
 
                       <TabsContent value="flows" className="space-y-4">

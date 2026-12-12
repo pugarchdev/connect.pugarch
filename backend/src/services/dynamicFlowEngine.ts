@@ -3839,6 +3839,20 @@ async function handleGreeting(
     flow && flow.isActive ? flow : await loadFlowForTrigger(companyId, "hi");
 
   if (!activeFlow || !activeFlow.isActive) {
+    if (
+      company?.whatsappConfig?.reportFlowConfig?.enabled &&
+      company?.whatsappConfig?.reportFlowConfig?.flowId
+    ) {
+      const startedReport = await handleExternalReportGreetingExtension(company, from, session);
+      if (startedReport) return;
+    }
+    if (
+      company?.whatsappConfig?.grievanceFlowConfig?.enabled &&
+      company?.whatsappConfig?.grievanceFlowConfig?.flowId
+    ) {
+      const startedGrievance = await launchGrievanceMetaFlow(company, from, session);
+      if (startedGrievance) return;
+    }
     if (consentJustGranted) {
       await updateSession(session);
     }

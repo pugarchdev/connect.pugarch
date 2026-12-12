@@ -48,9 +48,10 @@ import { ProvisionTemplateResult, WhatsAppTemplate } from "@/types/whatsappTempl
 
 interface WhatsAppConfigTabProps {
   companyId: string;
+  onManageFlows?: () => void;
 }
 
-const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
+const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId, onManageFlows }) => {
   const router = useRouter();
   const { data: config, isLoading: loadingConfig, refetch: refetchConfig } = useWhatsappConfig(companyId);
   const { invalidate } = useQueryCache();
@@ -806,7 +807,13 @@ const WhatsAppConfigTab: React.FC<WhatsAppConfigTabProps> = ({ companyId }) => {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => router.push(`/dashboard?companyId=${companyId}&tab=flows`)}
+                  onClick={() => {
+                    if (onManageFlows) {
+                      onManageFlows();
+                    } else {
+                      router.push(`/superadmin/company/${companyId}/flows`);
+                    }
+                  }}
                   className="gap-1.5 self-start sm:self-auto"
                 >
                   Manage in Flows →

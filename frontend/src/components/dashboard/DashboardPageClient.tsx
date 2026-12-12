@@ -3583,7 +3583,7 @@ function DashboardPageClientContent() {
               hasGrievanceModule={hasModule(Module.GRIEVANCE)}
               hasLeadCaptureModule={hasModule(Module.LEAD_CAPTURE)}
               refreshing={refreshing}
-              isTabLoading={isTabLoading || (Boolean(isViewingCompany) && !company)}
+              isTabLoading={false}
               onRefresh={handleRefresh}
               onTabChange={(value) => {
                 handleTabChange(value);
@@ -3594,20 +3594,12 @@ function DashboardPageClientContent() {
               onProfileClick={handleProfileToggle}
             />
             <div className="flex-1 min-w-0 relative">
-              {(isTabLoading || (Boolean(isViewingCompany) && !company)) && (
-                <div className="fixed inset-0 z-40 flex items-center justify-center bg-white/80 backdrop-blur-[2px]">
-                  <div className="rounded-2xl border border-slate-200 bg-white px-8 py-6 shadow-xl">
-                    <LoadingSpinner
-                      text={
-                        Boolean(isViewingCompany) && !company
-                          ? "Loading company workspace..."
-                          : `Loading ${activeTab.replace(/[-_]/g, " ")}...`
-                      }
-                    />
-                  </div>
+              {Boolean(isViewingCompany) && !company ? (
+                <div className="flex min-h-[60vh] items-center justify-center">
+                  <LoadingSpinner text="Loading company workspace..." />
                 </div>
-              )}
-              <DashboardTabPanels
+              ) : (
+                <DashboardTabPanels
               {...{
                 activeTab,
                 analyticsFilters,
@@ -3778,6 +3770,7 @@ function DashboardPageClientContent() {
                 users,
               }}
             />
+              )}
             </div>
           </div>
         </Tabs>
