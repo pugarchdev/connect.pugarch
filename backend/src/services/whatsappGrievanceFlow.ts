@@ -86,18 +86,39 @@ export async function launchGrievanceMetaFlow(
     return false;
   }
 
+  const rawLang = String(session.language || 'en').toLowerCase();
+  const lang: 'en' | 'hi' | 'or' =
+    rawLang === 'hi' || rawLang === 'or' ? rawLang : 'en';
+
+  const launchCopy = {
+    en: {
+      header: 'Submit Grievance',
+      body: '📝 Tap below to submit your grievance in one form (includes details, location, photo evidence & consent).',
+      cta: 'Submit Grievance',
+    },
+    hi: {
+      header: 'शिकायत दर्ज करें',
+      body: '📝 एक ही फॉर्म में अपनी शिकायत दर्ज करने के लिए नीचे टैप करें (विवरण, स्थान, फोटो और सहमति सहित)।',
+      cta: 'शिकायत दर्ज करें',
+    },
+    or: {
+      header: 'ଅଭିଯୋଗ ଦାଖଲ',
+      body: '📝 ଗୋଟିଏ ଫର୍ମରେ ଆପଣଙ୍କ ଅଭିଯୋଗ ଦାଖଲ କରିବାକୁ ତଳେ ଟ୍ୟାପ୍ କରନ୍ତୁ (ବିବରଣୀ, ସ୍ଥାନ, ଫଟୋ ଏବଂ ସମ୍ମତି ସହିତ)।',
+      cta: 'ଅଭିଯୋଗ ଦାଖଲ',
+    },
+  }[lang];
+
   try {
-    const initialScreen = await buildInitialGrievanceFlowScreen(company, from);
+    const initialScreen = await buildInitialGrievanceFlowScreen(company, from, lang);
     await sendWhatsAppFlow(
       company,
       from,
       {
-        headerText: 'Submit Grievance',
-        bodyText:
-          '📝 Tap below to submit your grievance in one form (includes details, location, photo evidence & consent).',
+        headerText: launchCopy.header,
+        bodyText: launchCopy.body,
         flowId: gCfg.flowId,
-        flowCta: 'Submit Grievance',
-        flowToken: `grievance:${String(company._id)}:${from}`,
+        flowCta: launchCopy.cta,
+        flowToken: `grievance:${String(company._id)}:${lang}:${from}`,
         mode: gCfg.flowMode === 'published' ? 'published' : 'draft',
         singleScreen: true,
         initialScreen,

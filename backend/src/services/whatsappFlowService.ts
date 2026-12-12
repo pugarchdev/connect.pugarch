@@ -630,27 +630,88 @@ export async function buildFilterScreenData(params: {
 function parseGrievanceFlowToken(flowToken?: string): {
   isGrievance: boolean;
   companyId: string;
+  lang: 'en' | 'hi' | 'or';
   phone: string;
 } {
   const raw = String(flowToken || '').trim();
   if (raw.startsWith('grievance:')) {
     const parts = raw.split(':');
+    const maybeLang = (parts[2] || '').trim().toLowerCase();
+    if (parts.length >= 4 && (maybeLang === 'en' || maybeLang === 'hi' || maybeLang === 'or')) {
+      return {
+        isGrievance: true,
+        companyId: (parts[1] || '').trim(),
+        lang: maybeLang,
+        phone: parts.slice(3).join(':').trim(),
+      };
+    }
     return {
       isGrievance: true,
       companyId: (parts[1] || '').trim(),
+      lang: 'en',
       phone: parts.slice(2).join(':').trim(),
     };
   }
-  return { isGrievance: false, companyId: '', phone: '' };
+  return { isGrievance: false, companyId: '', lang: 'en', phone: '' };
 }
+
+const GRIEVANCE_FLOW_LABELS: Record<'en' | 'hi' | 'or', Record<string, string>> = {
+  en: {
+    screen_title: 'Submit Grievance',
+    lbl_name: 'Your Full Name',
+    lbl_dept: 'Department / Category',
+    lbl_subdept: 'Office / Sub-Department (Optional)',
+    lbl_desc: 'Grievance Details (15-1000 chars)',
+    lbl_location: 'Location / Landmark (Optional)',
+    lbl_photo: 'Upload Supporting Photo (Optional)',
+    lbl_photo_desc: 'Attach up to 3 photos from camera or gallery',
+    lbl_whatsapp_media: 'I also want to share Video or WhatsApp Pin Location after submit',
+    lbl_data_consent: 'I consent to process my details for grievance registration & resolution',
+    lbl_notif_consent: 'Send me grievance status updates on WhatsApp',
+    lbl_submit: 'Submit Grievance',
+    none_option: 'General / Not Applicable',
+  },
+  hi: {
+    screen_title: 'शिकायत दर्ज करें',
+    lbl_name: 'आपका पूरा नाम',
+    lbl_dept: 'विभाग / श्रेणी',
+    lbl_subdept: 'कार्यालय / उप-विभाग (वैकल्पिक)',
+    lbl_desc: 'शिकायत विवरण (15-1000 अक्षर)',
+    lbl_location: 'स्थान / पता (वैकल्पिक)',
+    lbl_photo: 'सहायक फोटो अपलोड करें (वैकल्पिक)',
+    lbl_photo_desc: 'कैमरा या गैलरी से अधिकतम 3 फोटो संलग्न करें',
+    lbl_whatsapp_media: 'मैं सबमिट के बाद वीडियो या व्हाट्सएप लोकेशन भी साझा करना चाहता हूँ',
+    lbl_data_consent: 'मैं शिकायत पंजीकरण और समाधान के लिए डेटा प्रोसेसिंग की सहमति देता हूँ',
+    lbl_notif_consent: 'व्हाट्सएप पर शिकायत स्थिति अपडेट भेजें',
+    lbl_submit: 'शिकायत दर्ज करें',
+    none_option: 'सामान्य / लागू नहीं',
+  },
+  or: {
+    screen_title: 'ଅଭିଯୋଗ ଦାଖଲ',
+    lbl_name: 'ଆପଣଙ୍କ ପୂର୍ଣ୍ଣ ନାମ',
+    lbl_dept: 'ବିଭାଗ / ବର୍ଗ',
+    lbl_subdept: 'କାର୍ଯ୍ୟାଳୟ / ଉପ-ବିଭାଗ (ବୈକଳ୍ପିକ)',
+    lbl_desc: 'ଅଭିଯୋଗ ବିବରଣୀ (15-1000 ଅକ୍ଷର)',
+    lbl_location: 'ସ୍ଥାନ / ଠିକଣା (ବୈକଳ୍ପିକ)',
+    lbl_photo: 'ସହାୟକ ଫଟୋ ଅପଲୋଡ୍ (ବୈକଳ୍ପିକ)',
+    lbl_photo_desc: 'କ୍ୟାମେରା କିମ୍ବା ଗ୍ୟାଲେରୀରୁ ସର୍ବାଧିକ 3ଟି ଫଟୋ ଦିଅନ୍ତୁ',
+    lbl_whatsapp_media: 'ସବମିଟ୍ ପରେ ମୁଁ ଭିଡିଓ କିମ୍ବା ହ୍ୱାଟସ୍‌ଆପ୍ ଲୋକେସନ୍ ମଧ୍ୟ ପଠାଇବାକୁ ଚାହେଁ',
+    lbl_data_consent: 'ଅଭିଯୋଗ ପଞ୍ଜିକରଣ ଓ ସମାଧାନ ପାଇଁ ମୋ ତଥ୍ୟ ବ୍ୟବହାର କରିବାକୁ ମୁଁ ସମ୍ମତି ଦେଉଛି',
+    lbl_notif_consent: 'ହ୍ୱାଟସ୍‌ଆପ୍‌ରେ ଅଭିଯୋଗ ସ୍ଥିତି ଅପଡେଟ୍ ପଠାନ୍ତୁ',
+    lbl_submit: 'ଅଭିଯୋଗ ଦାଖଲ କରନ୍ତୁ',
+    none_option: 'ସାଧାରଣ / ପ୍ରଯୁଜ୍ୟ ନୁହେଁ',
+  },
+};
 
 export async function buildGrievanceFlowScreenData(params: {
   companyId: string;
   companyName?: string;
   phone?: string;
+  lang?: 'en' | 'hi' | 'or';
   selectedDepartmentId?: string;
 }): Promise<Record<string, any>> {
-  const { companyId, companyName, phone, selectedDepartmentId } = params;
+  const { companyId, companyName, phone, lang = 'en', selectedDepartmentId } = params;
+  const labels = GRIEVANCE_FLOW_LABELS[lang] || GRIEVANCE_FLOW_LABELS.en;
 
   const [companyDoc, parentDepts, citizen] = await Promise.all([
     companyName
@@ -661,7 +722,7 @@ export async function buildGrievanceFlowScreenData(params: {
       isActive: true,
       $or: [{ parentDepartmentId: null }, { parentDepartmentId: { $exists: false } }],
     })
-      .select('_id name')
+      .select('_id name nameTranslations')
       .sort({ name: 1 })
       .lean(),
     phone
@@ -676,7 +737,10 @@ export async function buildGrievanceFlowScreenData(params: {
   ]);
 
   const deptItems = toDropdownItems(
-    parentDepts.map((d: any) => ({ id: String(d._id), title: String(d.name || 'Department') }))
+    parentDepts.map((d: any) => ({
+      id: String(d._id),
+      title: String(d.nameTranslations?.[lang] || d.name || 'Department'),
+    }))
   );
   const departments =
     deptItems.length > 0 ? deptItems : [{ id: 'GENERAL', title: 'General' }];
@@ -694,36 +758,53 @@ export async function buildGrievanceFlowScreenData(params: {
           isActive: true,
           parentDepartmentId: validSelected,
         })
-          .select('_id name')
+          .select('_id name nameTranslations')
           .sort({ name: 1 })
           .lean()
       : [];
 
   const subDeptItems = toDropdownItems(
-    subDepts.map((d: any) => ({ id: String(d._id), title: String(d.name || 'Sub-Department') }))
+    subDepts.map((d: any) => ({
+      id: String(d._id),
+      title: String(d.nameTranslations?.[lang] || d.name || 'Sub-Department'),
+    }))
   );
 
   return {
-    company_name: String(companyName || (companyDoc as any)?.name || 'Submit Grievance').slice(0, 80),
+    screen_title: labels.screen_title,
+    company_name: String(companyName || (companyDoc as any)?.name || labels.screen_title).slice(0, 80),
     default_name: String((citizen as any)?.name || '').trim().slice(0, 80),
     default_department_id: validSelected,
     show_sub_department: subDeptItems.length > 0,
+    lbl_name: labels.lbl_name,
+    lbl_dept: labels.lbl_dept,
+    lbl_subdept: labels.lbl_subdept,
+    lbl_desc: labels.lbl_desc,
+    lbl_location: labels.lbl_location,
+    lbl_photo: labels.lbl_photo,
+    lbl_photo_desc: labels.lbl_photo_desc,
+    lbl_whatsapp_media: labels.lbl_whatsapp_media,
+    lbl_data_consent: labels.lbl_data_consent,
+    lbl_notif_consent: labels.lbl_notif_consent,
+    lbl_submit: labels.lbl_submit,
     departments,
     sub_departments:
       subDeptItems.length > 0
-        ? [{ id: 'NONE', title: 'General / Not Applicable' }, ...subDeptItems].slice(0, 200)
-        : [{ id: 'NONE', title: 'General' }],
+        ? [{ id: 'NONE', title: labels.none_option }, ...subDeptItems].slice(0, 200)
+        : [{ id: 'NONE', title: labels.none_option }],
   };
 }
 
 export async function buildInitialGrievanceFlowScreen(
   company: any,
-  phone: string
+  phone: string,
+  lang: 'en' | 'hi' | 'or' = 'en'
 ): Promise<{ screen: string; data: Record<string, any> }> {
   const data = await buildGrievanceFlowScreenData({
     companyId: String(company._id),
     companyName: company.name,
     phone,
+    lang,
   });
   return {
     screen: 'SUBMIT_GRIEVANCE',
@@ -776,6 +857,7 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
     const screenData = await buildGrievanceFlowScreenData({
       companyId: targetCompanyId,
       phone: grievanceToken.phone,
+      lang: grievanceToken.lang,
       selectedDepartmentId:
         action === 'data_exchange' ? String(data.department_id || '') : undefined,
     });

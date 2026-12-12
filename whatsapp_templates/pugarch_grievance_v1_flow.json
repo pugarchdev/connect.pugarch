@@ -7,9 +7,13 @@
   "screens": [
     {
       "id": "SUBMIT_GRIEVANCE",
-      "title": "Submit Grievance",
+      "title": "${data.screen_title}",
       "terminal": true,
       "data": {
+        "screen_title": {
+          "type": "string",
+          "__example__": "Submit Grievance"
+        },
         "company_name": {
           "type": "string",
           "__example__": "PugArch Technology Pvt Ltd"
@@ -25,6 +29,50 @@
         "show_sub_department": {
           "type": "boolean",
           "__example__": true
+        },
+        "lbl_name": {
+          "type": "string",
+          "__example__": "Your Full Name"
+        },
+        "lbl_dept": {
+          "type": "string",
+          "__example__": "Department / Category"
+        },
+        "lbl_subdept": {
+          "type": "string",
+          "__example__": "Office / Sub-Department (Optional)"
+        },
+        "lbl_desc": {
+          "type": "string",
+          "__example__": "Grievance Details (15-1000 chars)"
+        },
+        "lbl_location": {
+          "type": "string",
+          "__example__": "Location / Landmark (Optional)"
+        },
+        "lbl_photo": {
+          "type": "string",
+          "__example__": "Upload Supporting Photo (Optional)"
+        },
+        "lbl_photo_desc": {
+          "type": "string",
+          "__example__": "Attach up to 3 photos from camera or gallery"
+        },
+        "lbl_whatsapp_media": {
+          "type": "string",
+          "__example__": "I also want to share Video or WhatsApp Pin Location after submit"
+        },
+        "lbl_data_consent": {
+          "type": "string",
+          "__example__": "I consent to process my details for grievance registration & resolution"
+        },
+        "lbl_notif_consent": {
+          "type": "string",
+          "__example__": "Send me grievance status updates on WhatsApp"
+        },
+        "lbl_submit": {
+          "type": "string",
+          "__example__": "Submit Grievance"
         },
         "departments": {
           "type": "array",
@@ -77,7 +125,7 @@
           {
             "type": "TextInput",
             "name": "citizen_name",
-            "label": "Your Full Name",
+            "label": "${data.lbl_name}",
             "input-type": "text",
             "required": true,
             "init-value": "${data.default_name}"
@@ -85,7 +133,7 @@
           {
             "type": "Dropdown",
             "name": "department_id",
-            "label": "Department / Category",
+            "label": "${data.lbl_dept}",
             "required": true,
             "init-value": "${data.default_department_id}",
             "data-source": "${data.departments}",
@@ -104,7 +152,7 @@
               {
                 "type": "Dropdown",
                 "name": "sub_department_id",
-                "label": "Office / Sub-Department (Optional)",
+                "label": "${data.lbl_subdept}",
                 "required": false,
                 "init-value": "NONE",
                 "data-source": "${data.sub_departments}"
@@ -114,21 +162,21 @@
           {
             "type": "TextArea",
             "name": "description",
-            "label": "Grievance Details (15-1000 chars)",
+            "label": "${data.lbl_desc}",
             "required": true
           },
           {
             "type": "TextInput",
             "name": "location_address",
-            "label": "Location / Landmark (Optional)",
+            "label": "${data.lbl_location}",
             "input-type": "text",
             "required": false
           },
           {
             "type": "PhotoPicker",
             "name": "evidence_photos",
-            "label": "Upload Supporting Photo (Optional)",
-            "description": "Attach up to 3 photos from camera or gallery",
+            "label": "${data.lbl_photo}",
+            "description": "${data.lbl_photo_desc}",
             "photo-source": "camera_gallery",
             "max-uploaded-photos": 3,
             "max-file-size-kb": 10240
@@ -136,27 +184,27 @@
           {
             "type": "OptIn",
             "name": "send_whatsapp_media_location",
-            "label": "I also want to share Video or WhatsApp Pin Location after submit",
+            "label": "${data.lbl_whatsapp_media}",
             "required": false,
             "init-value": false
           },
           {
             "type": "OptIn",
             "name": "data_consent",
-            "label": "I consent to process my details for grievance registration & resolution",
+            "label": "${data.lbl_data_consent}",
             "required": true,
             "init-value": true
           },
           {
             "type": "OptIn",
             "name": "notification_consent",
-            "label": "Send me grievance status updates on WhatsApp",
+            "label": "${data.lbl_notif_consent}",
             "required": false,
             "init-value": true
           },
           {
             "type": "Footer",
-            "label": "Submit Grievance",
+            "label": "${data.lbl_submit}",
             "on-click-action": {
               "name": "complete",
               "payload": {
