@@ -33,6 +33,7 @@ import {
 import {
   launchGrievanceMetaFlow,
   handleGrievanceFlowSubmission,
+  handleGrievanceFollowUpAttachment,
 } from "./whatsappGrievanceFlow";
 import { isPugarchCompany } from "./externalReportService";
 import {
@@ -3670,7 +3671,14 @@ export async function processWhatsAppMessage(
     return;
   }
 
-  // ── 3a. Handle Single-Form Grievance Meta Flow triggers & nfm_reply submissions ──
+  // ── 3a. Handle Single-Form Grievance Meta Flow follow-ups, triggers & nfm_reply submissions ──
+  if (
+    session.data?.awaitingGrievanceMediaForId &&
+    (await handleGrievanceFollowUpAttachment(company, from, session, message))
+  ) {
+    return;
+  }
+
   if (buttonId === 'ext_report_flow_submit' && rawInput) {
     try {
       const parsedFlowPayload = JSON.parse(rawInput);
@@ -3691,6 +3699,9 @@ export async function processWhatsAppMessage(
   const normalizedGrievanceCmd = String(userInput || '').trim().toLowerCase();
   if (
     (buttonId === 'ext_grievance_open' ||
+      buttonId === 'grv_en' ||
+      buttonId === 'grv_hi' ||
+      buttonId === 'grv_or' ||
       ['grievance', 'complaint', 'submit grievance', 'file grievance'].includes(normalizedGrievanceCmd)) &&
     (await launchGrievanceMetaFlow(company, from, session))
   ) {

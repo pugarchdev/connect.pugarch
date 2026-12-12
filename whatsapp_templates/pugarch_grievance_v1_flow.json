@@ -104,7 +104,7 @@
               {
                 "type": "Dropdown",
                 "name": "sub_department_id",
-                "label": "Sub-Department (Optional)",
+                "label": "Office / Sub-Department (Optional)",
                 "required": false,
                 "init-value": "NONE",
                 "data-source": "${data.sub_departments}"
@@ -112,17 +112,47 @@
             ]
           },
           {
+            "type": "TextArea",
+            "name": "description",
+            "label": "Grievance Details (15-1000 chars)",
+            "required": true
+          },
+          {
             "type": "TextInput",
             "name": "location_address",
-            "label": "Location / Address (Optional)",
+            "label": "Location / Landmark (Optional)",
             "input-type": "text",
             "required": false
           },
           {
-            "type": "TextArea",
-            "name": "description",
-            "label": "Grievance Description",
-            "required": true
+            "type": "PhotoPicker",
+            "name": "evidence_photos",
+            "label": "Upload Supporting Photo (Optional)",
+            "description": "Attach up to 3 photos from camera or gallery",
+            "photo-source": "camera_gallery",
+            "max-uploaded-photos": 3,
+            "max-file-size-kb": 10240
+          },
+          {
+            "type": "OptIn",
+            "name": "send_whatsapp_media_location",
+            "label": "I also want to share Video or WhatsApp Pin Location after submit",
+            "required": false,
+            "init-value": false
+          },
+          {
+            "type": "OptIn",
+            "name": "data_consent",
+            "label": "I consent to process my details for grievance registration & resolution",
+            "required": true,
+            "init-value": true
+          },
+          {
+            "type": "OptIn",
+            "name": "notification_consent",
+            "label": "Send me grievance status updates on WhatsApp",
+            "required": false,
+            "init-value": true
           },
           {
             "type": "Footer",
@@ -134,8 +164,12 @@
                 "citizen_name": "${form.citizen_name}",
                 "department_id": "${form.department_id}",
                 "sub_department_id": "${form.sub_department_id}",
+                "description": "${form.description}",
                 "location_address": "${form.location_address}",
-                "description": "${form.description}"
+                "evidence_photos": "${form.evidence_photos}",
+                "send_whatsapp_media_location": "${form.send_whatsapp_media_location}",
+                "data_consent": "${form.data_consent}",
+                "notification_consent": "${form.notification_consent}"
               }
             }
           }

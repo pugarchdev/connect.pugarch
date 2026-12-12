@@ -64,7 +64,7 @@ function getErrorMessage(error: unknown, fallback: string): string {
 export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
   const router = useRouter();
   const { company } = useCompanyContext();
-  const { setQueryData } = useQueryCache();
+  const { setQueryData, invalidate } = useQueryCache();
   const {
     data: cachedFlows,
     isLoading: flowsQueryLoading,
@@ -198,6 +198,7 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
       setWhatsappConfig((prev: any) =>
         prev ? { ...prev, [configKey]: nextFlowCfg } : prev,
       );
+      invalidate(JSON.stringify(["whatsapp-config", companyId]));
       toast.success(
         `Active ${target === "grievance" ? "Grievance" : "Report"} Flow set to "${flow.name}" (${flow.id})`,
       );

@@ -609,13 +609,19 @@ export async function handleExternalReportGreetingExtension(
       company,
       from,
       bothMsg,
-      orderedPortals.slice(0, 3).map((p) => {
-        const defaultBtn = p.portalKey === 'fsm' ? '🔧 FSM Reports' : '📊 Saafai Reports';
-        return {
-          id: `ext_report_portal_${p.portalKey}`,
-          title: getButtonTitle(portalStep, `ext_report_portal_${p.portalKey}`, defaultBtn),
-        };
-      }),
+      [
+        ...orderedPortals.slice(0, 2).map((p) => {
+          const defaultBtn = p.portalKey === 'fsm' ? '🔧 FSM Reports' : '📊 Saafai Reports';
+          return {
+            id: `ext_report_portal_${p.portalKey}`,
+            title: getButtonTitle(portalStep, `ext_report_portal_${p.portalKey}`, defaultBtn),
+          };
+        }),
+        ...(company?.whatsappConfig?.grievanceFlowConfig?.enabled &&
+        company?.whatsappConfig?.grievanceFlowConfig?.flowId
+          ? [{ id: 'ext_grievance_open', title: '📝 File Grievance' }]
+          : []),
+      ],
       { includeComplianceFooter: false, skipComplianceLookup: true }
     ),
   ]);
