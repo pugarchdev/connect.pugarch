@@ -32,6 +32,7 @@ import {
 } from "./whatsappExternalReportFlow";
 import {
   launchGrievanceMetaFlow,
+  sendGrievanceLanguagePrompt,
   handleGrievanceFlowSubmission,
   handleGrievanceFollowUpAttachment,
 } from "./whatsappGrievanceFlow";
@@ -3696,6 +3697,20 @@ export async function processWhatsAppMessage(
     }
   }
 
+  if (
+    buttonId === 'ext_grv_lang_or' ||
+    buttonId === 'ext_grv_lang_hi' ||
+    buttonId === 'ext_grv_lang_en'
+  ) {
+    const selectedLang = buttonId.replace('ext_grv_lang_', '') as 'en' | 'hi' | 'or';
+    session.language = selectedLang;
+    if (session.data) delete session.data.pendingGrievanceLangSelect;
+    await updateSession(session);
+    if (await launchGrievanceMetaFlow(company, from, session)) {
+      return;
+    }
+  }
+
   const normalizedGrievanceCmd = String(userInput || '').trim().toLowerCase();
   if (
     (buttonId === 'ext_grievance_open' ||
@@ -3850,8 +3865,8 @@ async function handleGreeting(
       company?.whatsappConfig?.grievanceFlowConfig?.enabled &&
       company?.whatsappConfig?.grievanceFlowConfig?.flowId
     ) {
-      const startedGrievance = await launchGrievanceMetaFlow(company, from, session);
-      if (startedGrievance) return;
+      const startedGrievanceLang = await sendGrievanceLanguagePrompt(company, from, session);
+      if (startedGrievanceLang) return;
     }
     if (consentJustGranted) {
       await updateSession(session);

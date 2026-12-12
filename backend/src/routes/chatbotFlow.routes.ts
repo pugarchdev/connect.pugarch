@@ -9,6 +9,27 @@ import { requireSuperAdmin } from '../middleware/rbac';
 import { logger } from '../config/logger';
 import { generateDefaultFlows, hasDefaultFlows } from '../services/defaultFlowGenerator';
 import { FlowCacheService } from '../services/flowCacheService';
+import { invalidateTenantL1Cache } from './whatsapp.routes';
+import { getRedisClient, isRedisConnected } from '../config/redis';
+
+async function invalidateWhatsAppTenantCacheForCompany(companyId: string): Promise<void> {
+  try {
+    const configs = await CompanyWhatsAppConfig.find({ companyId })
+      .select('phoneNumberId')
+      .lean();
+    for (const cfg of configs) {
+      if (cfg.phoneNumberId) {
+        invalidateTenantL1Cache(cfg.phoneNumberId);
+        const redis = isRedisConnected() ? getRedisClient() : null;
+        if (redis) {
+          await redis.del(`wa_tenant:${cfg.phoneNumberId}`).catch(() => {});
+        }
+      }
+    }
+  } catch {
+    // non-fatal cache invalidation
+  }
+}
 import {
   WHATSAPP_LIMITS_BUTTONS,
   WHATSAPP_LIMITS_LIST
@@ -1112,6 +1133,7 @@ router.post('/:id/activate', authenticate, requireSuperAdmin, async (req: Reques
     flow.isActive = true;
     await flow.save();
     await FlowCacheService.invalidateCompanyCache(flow.companyId.toString());
+    await invalidateWhatsAppTenantCacheForCompany(flow.companyId.toString());
 
     res.json({
       success: true,
@@ -1160,6 +1182,7 @@ router.post('/:id/deactivate', authenticate, requireSuperAdmin, async (req: Requ
     );
 
     await FlowCacheService.invalidateCompanyCache(flow.companyId.toString());
+    await invalidateWhatsAppTenantCacheForCompany(flow.companyId.toString());
 
     res.json({
       success: true,
@@ -1216,6 +1239,7 @@ router.post('/:id/set-active-flow', authenticate, requireSuperAdmin, async (req:
       }] as any;
       await waConfig.save();
       await FlowCacheService.invalidateCompanyCache(flow.companyId.toString());
+      await invalidateWhatsAppTenantCacheForCompany(flow.companyId.toString());
       logger.info(`✅ WhatsApp config activeFlows updated for company ${flow.companyId}`);
     } else {
       logger.warn(`⚠️ No WhatsApp config found for company ${flow.companyId} — skipping activeFlows update`);

@@ -83,6 +83,13 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
     "your-flows",
   );
   const [metaFlows, setMetaFlows] = useState<MetaFlowSummary[]>([]);
+  const publishedMetaFlows = useMemo(
+    () =>
+      metaFlows.filter(
+        (f) => String(f.status || "").toUpperCase() === "PUBLISHED",
+      ),
+    [metaFlows],
+  );
   const [loadingMetaFlows, setLoadingMetaFlows] = useState(false);
   const [metaFlowsError, setMetaFlowsError] = useState<string | null>(null);
   const [activatingMetaFlowId, setActivatingMetaFlowId] = useState<string | null>(null);
@@ -962,7 +969,7 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
                   value="meta-flows"
                   className="flex-1 sm:flex-none px-4 sm:px-6 h-8 rounded-lg text-[12px] sm:text-[14px] font-black uppercase tracking-widest data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm whitespace-nowrap"
                 >
-                  Meta Flows ({metaFlows.length})
+                  Meta Flows ({publishedMetaFlows.length})
                 </TabsTrigger>
               )}
             </TabsList>
@@ -1433,15 +1440,15 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
             <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-6 text-center">
               <p className="text-xs font-bold text-rose-700">{metaFlowsError}</p>
             </div>
-          ) : metaFlows.length === 0 ? (
+          ) : publishedMetaFlows.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-8 text-center">
               <p className="text-xs font-semibold text-slate-500">
-                No Meta WhatsApp Flows found on this WABA.
+                No published Meta WhatsApp Flows found on this WABA.
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[...metaFlows]
+              {[...publishedMetaFlows]
                 .sort((a, b) => {
                   const aActive =
                     a.id === whatsappConfig?.reportFlowConfig?.flowId ||

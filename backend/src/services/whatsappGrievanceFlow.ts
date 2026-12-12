@@ -4,7 +4,7 @@ import Department from '../models/Department';
 import Grievance from '../models/Grievance';
 import { logger } from '../config/logger';
 import { UserSession, updateSession } from './sessionService';
-import { sendWhatsAppFlow, sendWhatsAppMessage } from './whatsappService';
+import { sendWhatsAppButtons, sendWhatsAppFlow, sendWhatsAppMessage } from './whatsappService';
 import { buildInitialGrievanceFlowScreen } from './whatsappFlowService';
 import { ActionService } from './actionService';
 import { uploadBufferToGCS } from './gcsService';
@@ -70,6 +70,47 @@ async function decryptAndUploadFlowPhoto(
     logger.warn('⚠️ Failed to decrypt/upload Flow PhotoPicker media:', err?.message || err);
     return null;
   }
+}
+
+/**
+ * Sends the trilingual Language Selection prompt before launching the Grievance Meta Flow.
+ */
+export async function sendGrievanceLanguagePrompt(
+  company: any,
+  from: string,
+  session: UserSession
+): Promise<boolean> {
+  const gCfg = company?.whatsappConfig?.grievanceFlowConfig;
+  if (!gCfg?.enabled || !gCfg?.flowId) {
+    return false;
+  }
+
+  const companyName = String(company?.name || 'PugArch Connect').trim();
+  const promptText =
+    `🇮🇳 Welcome to ${companyName}\n` +
+    `आपका स्वागत है | ଆପଣଙ୍କୁ ସ୍ୱାଗତ\n\n` +
+    `You can register your grievances easily through this platform.\n\n` +
+    `👇 Please select your preferred language:\n\n` +
+    `_Type STOP to unsubscribe._`;
+
+  await sendWhatsAppButtons(
+    company,
+    from,
+    promptText,
+    [
+      { id: 'ext_grv_lang_or', title: '🇮🇳 ଓଡ଼ିଆ' },
+      { id: 'ext_grv_lang_hi', title: '🇮🇳 हिंदी' },
+      { id: 'ext_grv_lang_en', title: '🇮🇳 English' },
+    ],
+    { includeComplianceFooter: false, skipComplianceLookup: true }
+  );
+
+  session.data = {
+    ...(session.data || {}),
+    pendingGrievanceLangSelect: true,
+  };
+  await updateSession(session);
+  return true;
 }
 
 /**
