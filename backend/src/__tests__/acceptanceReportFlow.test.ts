@@ -974,6 +974,8 @@ test('AC4: FSM cascading filters (client_id -> site_id -> user_id), data_exchang
   const initRes = decryptFlowResponse(await handleWhatsAppFlowEndpoint(initEnc.body), initEnc.aesKey, initEnc.iv);
   assert.equal(initRes.screen, 'SELECT_FILTERS');
   assert.equal(initRes.data.show_company_picker, true);
+  assert.equal(initRes.data.selected_client_id, 'ALL');
+  assert.equal(initRes.data.selected_site_id, 'ALL');
   assert.deepEqual(initRes.data.clients.map((c: any) => c.id), ['ALL', '5', '6']);
 
   // 2. filter_changed: select client_id = 5 -> sites scoped to Client 5 only
@@ -993,6 +995,8 @@ test('AC4: FSM cascading filters (client_id -> site_id -> user_id), data_exchang
     },
   });
   const client5Res = decryptFlowResponse(await handleWhatsAppFlowEndpoint(client5Enc.body), client5Enc.aesKey, client5Enc.iv);
+  assert.equal(client5Res.data.selected_client_id, '5');
+  assert.equal(client5Res.data.selected_site_id, 'ALL');
   assert.deepEqual(client5Res.data.sites.map((s: any) => s.id), ['ALL', '10']);
 
   // 3. filter_changed: switch client_id = 6 -> must NOT collide with Client 5's site cache!
@@ -1012,6 +1016,8 @@ test('AC4: FSM cascading filters (client_id -> site_id -> user_id), data_exchang
     },
   });
   const client6Res = decryptFlowResponse(await handleWhatsAppFlowEndpoint(client6Enc.body), client6Enc.aesKey, client6Enc.iv);
+  assert.equal(client6Res.data.selected_client_id, '6');
+  assert.equal(client6Res.data.selected_site_id, 'ALL');
   assert.deepEqual(client6Res.data.sites.map((s: any) => s.id), ['ALL', '20']);
 
   // 4. filter_changed: client_id = 5, site_id = 10 -> users scoped to (5, 10)
@@ -1031,6 +1037,8 @@ test('AC4: FSM cascading filters (client_id -> site_id -> user_id), data_exchang
     },
   });
   const site10Res = decryptFlowResponse(await handleWhatsAppFlowEndpoint(site10Enc.body), site10Enc.aesKey, site10Enc.iv);
+  assert.equal(site10Res.data.selected_client_id, '5');
+  assert.equal(site10Res.data.selected_site_id, '10');
   assert.deepEqual(site10Res.data.users.map((u: any) => u.id), ['ALL', '101']);
 
   // 5. report_changed: switch to fsm_client_only
@@ -1053,6 +1061,32 @@ test('AC4: FSM cascading filters (client_id -> site_id -> user_id), data_exchang
   assert.equal(repChangedRes.data.show_client, true);
   assert.equal(repChangedRes.data.show_site, false);
   assert.equal(repChangedRes.data.show_user, false);
+  assert.equal(repChangedRes.data.selected_client_id, '5');
+  assert.equal(repChangedRes.data.selected_site_id, 'ALL');
+
+  // 5b. Unresolved placeholder or unknown client_id safely falls back to ALL
+  const unresolvedEnc = encryptFlowRequest(publicKey, {
+    action: 'data_exchange',
+    screen: 'SELECT_FILTERS',
+    flow_token: 'fsm:919876543210',
+    data: {
+      event: 'filter_changed',
+      changed_field: 'site_id',
+      portal_key: 'fsm',
+      company_id: '1',
+      report_type: 'fsm_full',
+      client_id: '${form.client_id}',
+      site_id: '9999',
+      user_id: 'ALL',
+    },
+  });
+  const unresolvedRes = decryptFlowResponse(
+    await handleWhatsAppFlowEndpoint(unresolvedEnc.body),
+    unresolvedEnc.aesKey,
+    unresolvedEnc.iv
+  );
+  assert.equal(unresolvedRes.data.selected_client_id, 'ALL');
+  assert.equal(unresolvedRes.data.selected_site_id, 'ALL');
   assert.equal(repChangedRes.data.show_status, false);
   assert.equal(repChangedRes.data.show_date_range, false);
   assert.equal(repChangedRes.data.default_format, 'csv');

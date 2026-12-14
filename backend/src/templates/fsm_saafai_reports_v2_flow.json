@@ -30,6 +30,18 @@
           "type": "string",
           "__example__": "pdf"
         },
+        "selected_zone_id": {
+          "type": "string",
+          "__example__": "ALL"
+        },
+        "selected_client_id": {
+          "type": "string",
+          "__example__": "ALL"
+        },
+        "selected_site_id": {
+          "type": "string",
+          "__example__": "ALL"
+        },
         "show_company_picker": {
           "type": "boolean",
           "__example__": true
@@ -354,12 +366,13 @@
                 "type": "Dropdown",
                 "name": "zone_id",
                 "label": "Zone",
-                "init-value": "ALL",
+                "init-value": "${data.selected_zone_id}",
                 "data-source": "${data.zones}",
                 "on-select-action": {
                   "name": "data_exchange",
                   "payload": {
                     "event": "filter_changed",
+                    "changed_field": "zone_id",
                     "portal_key": "${data.portal_key}",
                     "company_id": "${form.company_id}",
                     "fallback_company_id": "${data.company_id}",
@@ -419,12 +432,13 @@
                 "type": "Dropdown",
                 "name": "client_id",
                 "label": "Client",
-                "init-value": "ALL",
+                "init-value": "${data.selected_client_id}",
                 "data-source": "${data.clients}",
                 "on-select-action": {
                   "name": "data_exchange",
                   "payload": {
                     "event": "filter_changed",
+                    "changed_field": "client_id",
                     "portal_key": "${data.portal_key}",
                     "company_id": "${form.company_id}",
                     "fallback_company_id": "${data.company_id}",
@@ -446,12 +460,13 @@
                 "type": "Dropdown",
                 "name": "site_id",
                 "label": "Site",
-                "init-value": "ALL",
+                "init-value": "${data.selected_site_id}",
                 "data-source": "${data.sites}",
                 "on-select-action": {
                   "name": "data_exchange",
                   "payload": {
                     "event": "filter_changed",
+                    "changed_field": "site_id",
                     "portal_key": "${data.portal_key}",
                     "company_id": "${form.company_id}",
                     "fallback_company_id": "${data.company_id}",

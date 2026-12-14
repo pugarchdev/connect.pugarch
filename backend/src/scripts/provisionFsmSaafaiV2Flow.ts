@@ -34,6 +34,7 @@ const GRAPH_API_BASE = 'https://graph.facebook.com/v19.0';
 
 interface CliArgs {
   endpointUri?: string;
+  flowName?: string;
   forceNew: boolean;
   checkPhone: string;
 }
@@ -49,6 +50,7 @@ interface MetaFlowRecord {
 
 function parseArgs(argv: string[]): CliArgs {
   let endpointUri: string | undefined;
+  let flowName: string | undefined;
   let forceNew = false;
   let checkPhone = '0000000000';
 
@@ -60,6 +62,10 @@ function parseArgs(argv: string[]): CliArgs {
       endpointUri = argv[++i];
     } else if (arg.startsWith('--endpoint-uri=')) {
       endpointUri = arg.slice('--endpoint-uri='.length);
+    } else if (arg === '--flow-name' && i + 1 < argv.length) {
+      flowName = argv[++i];
+    } else if (arg.startsWith('--flow-name=')) {
+      flowName = arg.slice('--flow-name='.length);
     } else if (arg === '--check-phone' && i + 1 < argv.length) {
       checkPhone = argv[++i];
     } else if (arg.startsWith('--check-phone=')) {
@@ -69,6 +75,7 @@ function parseArgs(argv: string[]): CliArgs {
 
   return {
     endpointUri: endpointUri?.trim() || undefined,
+    flowName: flowName?.trim() || undefined,
     forceNew,
     checkPhone: checkPhone.trim() || '0000000000',
   };
@@ -283,9 +290,17 @@ export async function provisionFsmSaafaiV2Flow(argv: string[] = process.argv.sli
     throw new Error(`Failed to list Meta flows on WABA ${wabaId}: ${formatSafeAxiosError(err)}`);
   }
 
+  const baseFlowName = args.flowName || TARGET_FLOW_NAME;
   const matchedFlow = args.forceNew
     ? undefined
-    : existingFlows.find((f) => String(f.name || '').trim() === TARGET_FLOW_NAME);
+    : existingFlows.find((f) => String(f.name || '').trim() === baseFlowName);
+
+  const existingNameSet = new Set(existingFlows.map((f) => String(f.name || '').trim().toLowerCase()));
+  let resolvedFlowName = baseFlowName;
+  if (args.forceNew && existingNameSet.has(resolvedFlowName.toLowerCase())) {
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+    resolvedFlowName = `${baseFlowName} (${stamp})`;
+  }
 
   const existingHttpsEndpoint =
     (matchedFlow?.endpoint_uri && isValidHttpsFlowEndpoint(matchedFlow.endpoint_uri)
@@ -397,7 +412,7 @@ export async function provisionFsmSaafaiV2Flow(argv: string[] = process.argv.sli
       createRes = await axios.post(
         `${GRAPH_API_BASE}/${wabaId}/flows`,
         {
-          name: TARGET_FLOW_NAME,
+          name: resolvedFlowName,
           categories: ['OTHER'],
           endpoint_uri: resolvedEndpointUri,
         },
@@ -460,7 +475,7 @@ export async function provisionFsmSaafaiV2Flow(argv: string[] = process.argv.sli
   config.reportFlowConfig = {
     enabled: true,
     flowId: targetFlowId,
-    flowName: TARGET_FLOW_NAME,
+    flowName: resolvedFlowName,
     flowMode: 'published',
     singleScreen: true,
     privateKey,

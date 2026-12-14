@@ -362,6 +362,21 @@ function parseFlowToken(flowToken?: string): { portalKey: ExternalPortalKey; pho
   return { portalKey: 'saafai', phone: raw };
 }
 
+function cleanFilterSelectionValue(v: unknown): string {
+  if (v === undefined || v === null) return 'ALL';
+  const s = String(v).trim();
+  if (
+    !s ||
+    s === 'undefined' ||
+    s === 'null' ||
+    /^\$\{.*\}$/.test(s) ||
+    s.toUpperCase() === 'ALL'
+  ) {
+    return 'ALL';
+  }
+  return s;
+}
+
 function toDropdownItems(items: Array<{ id: string; title: string }>, maxLen = 30) {
   const seen = new Set<string>();
   const result: Array<{ id: string; title: string }> = [];
@@ -498,26 +513,26 @@ export async function buildFilterScreenData(params: {
   const showStatus =
     isFsm && !hasZeroExtraFilters && extraFilters.includes('status');
 
+  const cleanZone = cleanFilterSelectionValue(selectedZoneId);
   const zoneFilterObj: Record<string, unknown> = {};
-  if (selectedZoneId && selectedZoneId.trim() && selectedZoneId.trim().toUpperCase() !== 'ALL') {
-    zoneFilterObj.type_id = selectedZoneId.trim();
+  if (cleanZone !== 'ALL') {
+    zoneFilterObj.type_id = cleanZone;
   }
+  const cleanWashroom = cleanFilterSelectionValue(selectedWashroomId);
   const washroomFilterObj: Record<string, unknown> = { ...zoneFilterObj };
-  if (
-    selectedWashroomId &&
-    selectedWashroomId.trim() &&
-    selectedWashroomId.trim().toUpperCase() !== 'ALL'
-  ) {
-    washroomFilterObj.location_id = selectedWashroomId.trim();
+  if (cleanWashroom !== 'ALL') {
+    washroomFilterObj.location_id = cleanWashroom;
   }
 
+  const cleanClient = cleanFilterSelectionValue(selectedClientId);
   const clientFilterObj: Record<string, unknown> = {};
-  if (selectedClientId && selectedClientId.trim() && selectedClientId.trim().toUpperCase() !== 'ALL') {
-    clientFilterObj.client_id = selectedClientId.trim();
+  if (cleanClient !== 'ALL') {
+    clientFilterObj.client_id = cleanClient;
   }
+  const cleanSite = cleanFilterSelectionValue(selectedSiteId);
   const siteFilterObj: Record<string, unknown> = { ...clientFilterObj };
-  if (selectedSiteId && selectedSiteId.trim() && selectedSiteId.trim().toUpperCase() !== 'ALL') {
-    siteFilterObj.site_id = selectedSiteId.trim();
+  if (cleanSite !== 'ALL') {
+    siteFilterObj.site_id = cleanSite;
   }
 
   const [
@@ -584,12 +599,23 @@ export async function buildFilterScreenData(params: {
   const resolvedReportType = report?.reportKey || comp.reports?.[0]?.reportKey || reports[0].id;
   const { fileFormats, defaultFormat } = buildFormatOptions(report);
 
+  const zones = withAllOption(zonesRaw, 'All Zones');
+  const clients = withAllOption(clientsRaw, 'All Clients');
+  const sites = withAllOption(sitesRaw, 'All Sites');
+  const resolveSelectedOption = (val: string, opts: Array<{ id: string }>) => {
+    if (val === 'ALL') return 'ALL';
+    return opts.some((o) => o.id === val) ? val : 'ALL';
+  };
+
   const baseData: Record<string, any> = {
     portal_key: portalKey,
     portal_label: portalLabel || (isFsm ? 'FSM Portal' : 'Saafai Portal'),
     company_id: comp.companyId,
     report_type: resolvedReportType,
     default_format: defaultFormat,
+    selected_zone_id: showZone ? resolveSelectedOption(cleanZone, zones) : 'ALL',
+    selected_client_id: showClient ? resolveSelectedOption(cleanClient, clients) : 'ALL',
+    selected_site_id: showSite ? resolveSelectedOption(cleanSite, sites) : 'ALL',
     show_report_picker: showReportPicker && parsedReports.length > 0,
     show_zone: showZone,
     show_washroom: showWashroom,
@@ -601,15 +627,15 @@ export async function buildFilterScreenData(params: {
     show_status: showStatus,
     show_date_range: report?.requiresDateRange !== false,
     reports,
-    zones: withAllOption(zonesRaw, 'All Zones'),
+    zones,
     washrooms: withAllOption(washroomsRaw, 'All Washrooms'),
     cleaners: withAllOption(cleanersRaw, 'All Cleaners'),
     review_statuses: withAllOption(
       showReviewStatus ? (reviewRaw.length > 0 ? reviewRaw : STATIC_REVIEW_OPTIONS) : [],
       'All (Review Status)'
     ),
-    clients: withAllOption(clientsRaw, 'All Clients'),
-    sites: withAllOption(sitesRaw, 'All Sites'),
+    clients,
+    sites,
     users: withAllOption(usersRaw, 'All Employees'),
     statuses: withAllOption(statusesResolved, 'All Statuses'),
     file_formats: fileFormats,
@@ -939,17 +965,17 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
     const isSaafaiPortal = portalKey === 'saafai';
 
     let selectedZoneId =
-      isCompanyChanged || !isSaafaiPortal ? 'ALL' : String(data.zone_id || 'ALL');
+      isCompanyChanged || !isSaafaiPortal ? 'ALL' : cleanFilterSelectionValue(data.zone_id);
     let selectedWashroomId =
-      isCompanyChanged || !isSaafaiPortal ? 'ALL' : String(data.washroom_id || 'ALL');
+      isCompanyChanged || !isSaafaiPortal ? 'ALL' : cleanFilterSelectionValue(data.washroom_id);
     let selectedClientId =
-      isCompanyChanged || !isFsmPortal ? 'ALL' : String(data.client_id || 'ALL');
+      isCompanyChanged || !isFsmPortal ? 'ALL' : cleanFilterSelectionValue(data.client_id);
     let selectedSiteId =
-      isCompanyChanged || !isFsmPortal ? 'ALL' : String(data.site_id || 'ALL');
+      isCompanyChanged || !isFsmPortal ? 'ALL' : cleanFilterSelectionValue(data.site_id);
     let selectedUserId =
-      isCompanyChanged || !isFsmPortal ? 'ALL' : String(data.user_id || 'ALL');
+      isCompanyChanged || !isFsmPortal ? 'ALL' : cleanFilterSelectionValue(data.user_id);
     let selectedStatus =
-      isCompanyChanged || !isFsmPortal ? 'ALL' : String(data.attendance_status || 'ALL');
+      isCompanyChanged || !isFsmPortal ? 'ALL' : cleanFilterSelectionValue(data.attendance_status);
 
     if (isReportChanged) {
       if (!reportAllows('type_id')) selectedZoneId = 'ALL';
@@ -1054,6 +1080,9 @@ export async function buildInitialFlowScreen(
         company_id: EMPTY_COMPANIES_FALLBACK[0].id,
         report_type: EMPTY_REPORTS_FALLBACK[0].id,
         default_format: 'pdf',
+        selected_zone_id: 'ALL',
+        selected_client_id: 'ALL',
+        selected_site_id: 'ALL',
         show_company_picker: false,
         show_report_picker: false,
         show_zone: false,
