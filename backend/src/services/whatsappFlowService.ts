@@ -13,6 +13,7 @@ import {
   ExternalPortalKey,
   ExternalReportDefinition,
   ExternalUserContextResult,
+  isSingleEmployeeOnlyReport,
   lookupExternalFilterOptions,
   lookupExternalUserContext,
 } from './externalReportService';
@@ -618,12 +619,19 @@ export async function buildFilterScreenData(params: {
   );
   const clients = withAllOption(clientsRaw, 'All Clients');
   const sites = withAllOption(sitesRaw, 'All Sites');
-  const users = withAllOption(usersRaw, 'All Employees');
+  const singleEmployeeOnly = isFsm && showUser && isSingleEmployeeOnlyReport(report);
+  const nonAllUsers = toDropdownItems(
+    usersRaw.filter((o) => String(o?.id ?? '').trim().toUpperCase() !== 'ALL')
+  );
+  const users =
+    singleEmployeeOnly && nonAllUsers.length > 0
+      ? nonAllUsers
+      : withAllOption(usersRaw, 'All Employees');
   const statuses = withAllOption(statusesResolved, 'All Statuses');
-  const resolveSelectedOption = (val: unknown, opts: Array<{ id: string }>) => {
+  const resolveSelectedOption = (val: unknown, opts: Array<{ id: string }>, fallback = 'ALL') => {
     const cleaned = cleanFilterSelectionValue(val);
-    if (cleaned === 'ALL') return 'ALL';
-    return opts.some((o) => o.id === cleaned) ? cleaned : 'ALL';
+    if (cleaned === 'ALL') return fallback;
+    return opts.some((o) => o.id === cleaned) ? cleaned : fallback;
   };
   const rawDatePreset = cleanFilterSelectionValue(selectedDatePreset).toUpperCase();
   const resolvedDatePreset =
@@ -648,7 +656,13 @@ export async function buildFilterScreenData(params: {
       : 'ALL',
     selected_client_id: showClient ? resolveSelectedOption(cleanClient, clients) : 'ALL',
     selected_site_id: showSite ? resolveSelectedOption(cleanSite, sites) : 'ALL',
-    selected_user_id: showUser ? resolveSelectedOption(selectedUserId, users) : 'ALL',
+    selected_user_id: showUser
+      ? resolveSelectedOption(
+          selectedUserId,
+          users,
+          singleEmployeeOnly && users.length > 0 ? users[0].id : 'ALL'
+        )
+      : 'ALL',
     selected_status: showStatus ? resolveSelectedOption(selectedStatus, statuses) : 'ALL',
     selected_date_preset: resolvedDatePreset,
     show_report_picker: showReportPicker && parsedReports.length > 0,

@@ -10,6 +10,7 @@ import {
   ExternalUserContextResult,
   generateExternalReport,
   isPugarchCompany,
+  isSingleEmployeeOnlyReport,
   lookupAllPugarchPortalsForPhone,
   lookupExternalFilterOptions,
   lookupExternalUserContext,
@@ -976,7 +977,9 @@ export async function handleExternalReportInteraction(
     const hasMore = offset + pageSize < filteredOptions.length;
 
     const rows: Array<{ id: string; title: string; description?: string }> = [];
-    if (pageIndex === 0) {
+    const skipAllRow =
+      filterKey === 'user_id' && isSingleEmployeeOnlyReport(report) && filteredOptions.length > 0;
+    if (pageIndex === 0 && !skipAllRow) {
       const allTitle = `All (${label})`.slice(0, 24);
       rows.push({
         id: 'ext_report_flt_all',

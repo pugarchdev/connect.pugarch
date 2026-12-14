@@ -883,6 +883,12 @@ test('AC4: FSM cascading filters (client_id -> site_id -> user_id), data_exchang
                   requiresDateRange: false,
                   extraFilters: ['client_id'],
                 },
+                {
+                  reportKey: 'employee_attendance',
+                  title: 'Employee Attendance Report',
+                  formats: ['pdf'],
+                  extraFilters: ['client_id', 'site_id', 'user_id'],
+                },
               ],
             },
             {
@@ -1094,6 +1100,30 @@ test('AC4: FSM cascading filters (client_id -> site_id -> user_id), data_exchang
   );
   assert.equal(unresolvedRes.data.selected_client_id, 'ALL');
   assert.equal(unresolvedRes.data.selected_site_id, 'ALL');
+
+  // 5c. Single-employee report (employee_attendance) omits "All Employees" and selects first employee
+  const singleEmpEnc = encryptFlowRequest(publicKey, {
+    action: 'data_exchange',
+    screen: 'SELECT_FILTERS',
+    flow_token: 'fsm:919876543210',
+    data: {
+      event: 'report_changed',
+      portal_key: 'fsm',
+      company_id: '1',
+      report_type: 'employee_attendance',
+      client_id: '5',
+      site_id: '10',
+      user_id: 'ALL',
+    },
+  });
+  const singleEmpRes = decryptFlowResponse(
+    await handleWhatsAppFlowEndpoint(singleEmpEnc.body),
+    singleEmpEnc.aesKey,
+    singleEmpEnc.iv
+  );
+  assert.equal(singleEmpRes.data.report_type, 'employee_attendance');
+  assert.deepEqual(singleEmpRes.data.users.map((u: any) => u.id), ['101']);
+  assert.equal(singleEmpRes.data.selected_user_id, '101');
   assert.equal(repChangedRes.data.show_status, false);
   assert.equal(repChangedRes.data.show_date_range, false);
   assert.equal(repChangedRes.data.default_format, 'csv');

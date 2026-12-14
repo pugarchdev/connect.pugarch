@@ -78,6 +78,13 @@ export function isPugarchCompany(company: any): boolean {
   );
 }
 
+export function isSingleEmployeeOnlyReport(report?: ExternalReportDefinition): boolean {
+  if (!report) return false;
+  const key = String(report.reportKey || '').trim();
+  const title = String(report.title || '').trim();
+  return /employee[_-]?attendance/i.test(key) || /employee\s+attendance/i.test(title);
+}
+
 function normalizeFilterOptionsMap(
   rawMap: unknown
 ): Record<string, ExternalFilterOption[]> | undefined {
