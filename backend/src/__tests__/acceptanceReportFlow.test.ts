@@ -1034,11 +1034,18 @@ test('AC4: FSM cascading filters (client_id -> site_id -> user_id), data_exchang
       client_id: '5',
       site_id: '10',
       user_id: '202',
+      attendance_status: 'present',
+      date_preset: 'THIS_MONTH',
+      file_format: 'xlsx',
     },
   });
   const site10Res = decryptFlowResponse(await handleWhatsAppFlowEndpoint(site10Enc.body), site10Enc.aesKey, site10Enc.iv);
   assert.equal(site10Res.data.selected_client_id, '5');
   assert.equal(site10Res.data.selected_site_id, '10');
+  assert.equal(site10Res.data.selected_user_id, 'ALL');
+  assert.equal(site10Res.data.selected_status, 'present');
+  assert.equal(site10Res.data.selected_date_preset, 'THIS_MONTH');
+  assert.equal(site10Res.data.default_format, 'xlsx');
   assert.deepEqual(site10Res.data.users.map((u: any) => u.id), ['ALL', '101']);
 
   // 5. report_changed: switch to fsm_client_only

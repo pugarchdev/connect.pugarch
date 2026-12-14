@@ -466,10 +466,14 @@ export async function buildFilterScreenData(params: {
   report?: ExternalReportDefinition;
   selectedZoneId?: string;
   selectedWashroomId?: string;
+  selectedCleanerId?: string;
+  selectedReviewStatus?: string;
   selectedClientId?: string;
   selectedSiteId?: string;
   selectedUserId?: string;
   selectedStatus?: string;
+  selectedDatePreset?: string;
+  selectedFileFormat?: string;
   showReportPicker: boolean;
   singleScreen?: boolean;
 }) {
@@ -482,8 +486,14 @@ export async function buildFilterScreenData(params: {
     report,
     selectedZoneId,
     selectedWashroomId,
+    selectedCleanerId,
+    selectedReviewStatus,
     selectedClientId,
     selectedSiteId,
+    selectedUserId,
+    selectedStatus,
+    selectedDatePreset,
+    selectedFileFormat,
     showReportPicker,
     singleScreen,
   } = params;
@@ -600,22 +610,47 @@ export async function buildFilterScreenData(params: {
   const { fileFormats, defaultFormat } = buildFormatOptions(report);
 
   const zones = withAllOption(zonesRaw, 'All Zones');
+  const washrooms = withAllOption(washroomsRaw, 'All Washrooms');
+  const cleaners = withAllOption(cleanersRaw, 'All Cleaners');
+  const review_statuses = withAllOption(
+    showReviewStatus ? (reviewRaw.length > 0 ? reviewRaw : STATIC_REVIEW_OPTIONS) : [],
+    'All (Review Status)'
+  );
   const clients = withAllOption(clientsRaw, 'All Clients');
   const sites = withAllOption(sitesRaw, 'All Sites');
-  const resolveSelectedOption = (val: string, opts: Array<{ id: string }>) => {
-    if (val === 'ALL') return 'ALL';
-    return opts.some((o) => o.id === val) ? val : 'ALL';
+  const users = withAllOption(usersRaw, 'All Employees');
+  const statuses = withAllOption(statusesResolved, 'All Statuses');
+  const resolveSelectedOption = (val: unknown, opts: Array<{ id: string }>) => {
+    const cleaned = cleanFilterSelectionValue(val);
+    if (cleaned === 'ALL') return 'ALL';
+    return opts.some((o) => o.id === cleaned) ? cleaned : 'ALL';
   };
+  const rawDatePreset = cleanFilterSelectionValue(selectedDatePreset).toUpperCase();
+  const resolvedDatePreset =
+    rawDatePreset === 'THIS_MONTH' || rawDatePreset === 'CUSTOM' ? rawDatePreset : 'TODAY';
+  const rawFormat = cleanFilterSelectionValue(selectedFileFormat).toLowerCase();
+  const resolvedDefaultFormat =
+    rawFormat !== 'all' && fileFormats.some((f) => f.id === rawFormat)
+      ? rawFormat
+      : defaultFormat;
 
   const baseData: Record<string, any> = {
     portal_key: portalKey,
     portal_label: portalLabel || (isFsm ? 'FSM Portal' : 'Saafai Portal'),
     company_id: comp.companyId,
     report_type: resolvedReportType,
-    default_format: defaultFormat,
+    default_format: resolvedDefaultFormat,
     selected_zone_id: showZone ? resolveSelectedOption(cleanZone, zones) : 'ALL',
+    selected_washroom_id: showWashroom ? resolveSelectedOption(cleanWashroom, washrooms) : 'ALL',
+    selected_cleaner_id: showCleaner ? resolveSelectedOption(selectedCleanerId, cleaners) : 'ALL',
+    selected_review_status: showReviewStatus
+      ? resolveSelectedOption(selectedReviewStatus, review_statuses)
+      : 'ALL',
     selected_client_id: showClient ? resolveSelectedOption(cleanClient, clients) : 'ALL',
     selected_site_id: showSite ? resolveSelectedOption(cleanSite, sites) : 'ALL',
+    selected_user_id: showUser ? resolveSelectedOption(selectedUserId, users) : 'ALL',
+    selected_status: showStatus ? resolveSelectedOption(selectedStatus, statuses) : 'ALL',
+    selected_date_preset: resolvedDatePreset,
     show_report_picker: showReportPicker && parsedReports.length > 0,
     show_zone: showZone,
     show_washroom: showWashroom,
@@ -628,16 +663,13 @@ export async function buildFilterScreenData(params: {
     show_date_range: report?.requiresDateRange !== false,
     reports,
     zones,
-    washrooms: withAllOption(washroomsRaw, 'All Washrooms'),
-    cleaners: withAllOption(cleanersRaw, 'All Cleaners'),
-    review_statuses: withAllOption(
-      showReviewStatus ? (reviewRaw.length > 0 ? reviewRaw : STATIC_REVIEW_OPTIONS) : [],
-      'All (Review Status)'
-    ),
+    washrooms,
+    cleaners,
+    review_statuses,
     clients,
     sites,
-    users: withAllOption(usersRaw, 'All Employees'),
-    statuses: withAllOption(statusesResolved, 'All Statuses'),
+    users,
+    statuses,
     file_formats: fileFormats,
   };
 
@@ -968,6 +1000,10 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
       isCompanyChanged || !isSaafaiPortal ? 'ALL' : cleanFilterSelectionValue(data.zone_id);
     let selectedWashroomId =
       isCompanyChanged || !isSaafaiPortal ? 'ALL' : cleanFilterSelectionValue(data.washroom_id);
+    let selectedCleanerId =
+      isCompanyChanged || !isSaafaiPortal ? 'ALL' : cleanFilterSelectionValue(data.cleaner_id);
+    let selectedReviewStatus =
+      isCompanyChanged || !isSaafaiPortal ? 'ALL' : cleanFilterSelectionValue(data.review_status);
     let selectedClientId =
       isCompanyChanged || !isFsmPortal ? 'ALL' : cleanFilterSelectionValue(data.client_id);
     let selectedSiteId =
@@ -976,10 +1012,14 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
       isCompanyChanged || !isFsmPortal ? 'ALL' : cleanFilterSelectionValue(data.user_id);
     let selectedStatus =
       isCompanyChanged || !isFsmPortal ? 'ALL' : cleanFilterSelectionValue(data.attendance_status);
+    const selectedDatePreset = isCompanyChanged ? 'TODAY' : cleanFilterSelectionValue(data.date_preset);
+    const selectedFileFormat = isCompanyChanged ? '' : cleanFilterSelectionValue(data.file_format);
 
     if (isReportChanged) {
       if (!reportAllows('type_id')) selectedZoneId = 'ALL';
       if (!reportAllows('location_id')) selectedWashroomId = 'ALL';
+      if (!reportAllows('cleaner_id')) selectedCleanerId = 'ALL';
+      if (!reportAllows('review_filter')) selectedReviewStatus = 'ALL';
       if (!reportAllows('client_id')) selectedClientId = 'ALL';
       if (!reportAllows('site_id')) selectedSiteId = 'ALL';
       if (!reportAllows('user_id')) selectedUserId = 'ALL';
@@ -1020,10 +1060,14 @@ export async function handleWhatsAppFlowEndpoint(rawBody: EncryptedFlowBody): Pr
       report,
       selectedZoneId,
       selectedWashroomId,
+      selectedCleanerId,
+      selectedReviewStatus,
       selectedClientId,
       selectedSiteId,
       selectedUserId,
       selectedStatus,
+      selectedDatePreset,
+      selectedFileFormat,
       showReportPicker: isSingleScreen,
       singleScreen: isSingleScreen,
     });
@@ -1081,8 +1125,14 @@ export async function buildInitialFlowScreen(
         report_type: EMPTY_REPORTS_FALLBACK[0].id,
         default_format: 'pdf',
         selected_zone_id: 'ALL',
+        selected_washroom_id: 'ALL',
+        selected_cleaner_id: 'ALL',
+        selected_review_status: 'ALL',
         selected_client_id: 'ALL',
         selected_site_id: 'ALL',
+        selected_user_id: 'ALL',
+        selected_status: 'ALL',
+        selected_date_preset: 'TODAY',
         show_company_picker: false,
         show_report_picker: false,
         show_zone: false,

@@ -34,6 +34,18 @@
           "type": "string",
           "__example__": "ALL"
         },
+        "selected_washroom_id": {
+          "type": "string",
+          "__example__": "ALL"
+        },
+        "selected_cleaner_id": {
+          "type": "string",
+          "__example__": "ALL"
+        },
+        "selected_review_status": {
+          "type": "string",
+          "__example__": "ALL"
+        },
         "selected_client_id": {
           "type": "string",
           "__example__": "ALL"
@@ -41,6 +53,18 @@
         "selected_site_id": {
           "type": "string",
           "__example__": "ALL"
+        },
+        "selected_user_id": {
+          "type": "string",
+          "__example__": "ALL"
+        },
+        "selected_status": {
+          "type": "string",
+          "__example__": "ALL"
+        },
+        "selected_date_preset": {
+          "type": "string",
+          "__example__": "TODAY"
         },
         "show_company_picker": {
           "type": "boolean",
@@ -352,9 +376,14 @@
                 "fallback_report_type": "${data.report_type}",
                 "zone_id": "${form.zone_id}",
                 "washroom_id": "${form.washroom_id}",
+                "cleaner_id": "${form.cleaner_id}",
+                "review_status": "${form.review_status}",
                 "client_id": "${form.client_id}",
                 "site_id": "${form.site_id}",
-                "user_id": "${form.user_id}"
+                "user_id": "${form.user_id}",
+                "attendance_status": "${form.attendance_status}",
+                "date_preset": "${form.date_preset}",
+                "file_format": "${form.file_format}"
               }
             }
           },
@@ -379,7 +408,11 @@
                     "report_type": "${form.report_type_override}",
                     "fallback_report_type": "${data.report_type}",
                     "zone_id": "${form.zone_id}",
-                    "washroom_id": "ALL"
+                    "washroom_id": "ALL",
+                    "cleaner_id": "${form.cleaner_id}",
+                    "review_status": "${form.review_status}",
+                    "date_preset": "${form.date_preset}",
+                    "file_format": "${form.file_format}"
                   }
                 }
               }
@@ -393,7 +426,7 @@
                 "type": "Dropdown",
                 "name": "washroom_id",
                 "label": "Washroom",
-                "init-value": "ALL",
+                "init-value": "${data.selected_washroom_id}",
                 "data-source": "${data.washrooms}"
               }
             ]
@@ -406,7 +439,7 @@
                 "type": "Dropdown",
                 "name": "cleaner_id",
                 "label": "Cleaner",
-                "init-value": "ALL",
+                "init-value": "${data.selected_cleaner_id}",
                 "data-source": "${data.cleaners}"
               }
             ]
@@ -419,7 +452,7 @@
                 "type": "Dropdown",
                 "name": "review_status",
                 "label": "Review Status",
-                "init-value": "ALL",
+                "init-value": "${data.selected_review_status}",
                 "data-source": "${data.review_statuses}"
               }
             ]
@@ -446,7 +479,10 @@
                     "fallback_report_type": "${data.report_type}",
                     "client_id": "${form.client_id}",
                     "site_id": "ALL",
-                    "user_id": "ALL"
+                    "user_id": "ALL",
+                    "attendance_status": "${form.attendance_status}",
+                    "date_preset": "${form.date_preset}",
+                    "file_format": "${form.file_format}"
                   }
                 }
               }
@@ -474,7 +510,10 @@
                     "fallback_report_type": "${data.report_type}",
                     "client_id": "${form.client_id}",
                     "site_id": "${form.site_id}",
-                    "user_id": "ALL"
+                    "user_id": "ALL",
+                    "attendance_status": "${form.attendance_status}",
+                    "date_preset": "${form.date_preset}",
+                    "file_format": "${form.file_format}"
                   }
                 }
               }
@@ -488,7 +527,7 @@
                 "type": "Dropdown",
                 "name": "user_id",
                 "label": "Employee",
-                "init-value": "ALL",
+                "init-value": "${data.selected_user_id}",
                 "data-source": "${data.users}"
               }
             ]
@@ -501,7 +540,7 @@
                 "type": "Dropdown",
                 "name": "attendance_status",
                 "label": "Attendance Status",
-                "init-value": "ALL",
+                "init-value": "${data.selected_status}",
                 "data-source": "${data.statuses}"
               }
             ]
@@ -515,7 +554,7 @@
                 "name": "date_preset",
                 "label": "Date Range",
                 "required": true,
-                "init-value": "TODAY",
+                "init-value": "${data.selected_date_preset}",
                 "data-source": [
                   {
                     "id": "TODAY",

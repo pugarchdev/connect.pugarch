@@ -293,7 +293,17 @@ function getButtonTitle(
 }
 
 function formatIsoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+function getMonthStartIsoDate(d: Date): string {
+  const istToday = formatIsoDate(d);
+  return `${istToday.slice(0, 7)}-01`;
 }
 
 async function generateAndDeliverReport(
@@ -699,7 +709,7 @@ export async function handleExternalReportInteraction(
       const preset = (cleanFlowValue(payload.date_preset) || 'TODAY').toUpperCase();
 
       if (preset === 'THIS_MONTH') {
-        fromDate = formatIsoDate(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)));
+        fromDate = getMonthStartIsoDate(now);
       } else if (preset === 'CUSTOM') {
         const customFrom = normalizeFlowDate(payload.start_date);
         const customTo = normalizeFlowDate(payload.end_date);
@@ -1276,8 +1286,7 @@ export async function handleExternalReportInteraction(
       start.setDate(start.getDate() - 7);
       fromDate = formatIsoDate(start);
     } else if (buttonId === 'ext_report_date_month' || normalizedRaw === 'this month' || normalizedRaw === '2') {
-      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-      fromDate = formatIsoDate(start);
+      fromDate = getMonthStartIsoDate(now);
     } else {
       const match = rawInput.match(/(\d{4}-\d{2}-\d{2})\s*(?:to|-)\s*(\d{4}-\d{2}-\d{2})/i);
       if (!match) {
