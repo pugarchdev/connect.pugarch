@@ -169,6 +169,18 @@ function sanitizeConfigDocForResponse(config: any) {
   return plain;
 }
 
+function disableMetaFlowConfig(existingFlowRaw: any) {
+  if (!existingFlowRaw) return undefined;
+  const existingFlow = existingFlowRaw.toObject?.() ?? existingFlowRaw;
+  const disabled: Record<string, any> = {
+    ...existingFlow,
+    enabled: false,
+    flowId: '',
+  };
+  delete disabled.flowName;
+  return disabled;
+}
+
 function mergeReportFlowConfigUpdate(existingFlowRaw: any, incomingFlow: Record<string, any>) {
   const existingFlow = existingFlowRaw
     ? existingFlowRaw.toObject?.() ?? existingFlowRaw
@@ -542,6 +554,27 @@ router.put('/:id', authenticate, requireSuperAdmin, async (req: Request, res: Re
         config.grievanceFlowConfig,
         updateData.grievanceFlowConfig
       );
+    }
+
+    const enablingReport = Boolean(
+      updateData.reportFlowConfig?.enabled && updateData.reportFlowConfig?.flowId
+    );
+    const enablingGrievance = Boolean(
+      updateData.grievanceFlowConfig?.enabled && updateData.grievanceFlowConfig?.flowId
+    );
+
+    if (enablingReport && enablingGrievance) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only one Meta Flow (Report Flow or Grievance Flow) can be active at a time',
+      });
+    }
+
+    if (enablingReport && !updateData.grievanceFlowConfig && config.grievanceFlowConfig?.enabled) {
+      updateData.grievanceFlowConfig = disableMetaFlowConfig(config.grievanceFlowConfig);
+    }
+    if (enablingGrievance && !updateData.reportFlowConfig && config.reportFlowConfig?.enabled) {
+      updateData.reportFlowConfig = disableMetaFlowConfig(config.reportFlowConfig);
     }
 
     Object.assign(config, updateData);
@@ -1343,8 +1376,14 @@ router.post('/:id/report-flow/publish', authenticate, requireSuperAdmin, async (
     };
     if (flowType === 'grievance') {
       config.grievanceFlowConfig = savedFlowEntry;
+      if (config.reportFlowConfig?.enabled) {
+        config.reportFlowConfig = disableMetaFlowConfig(config.reportFlowConfig) as any;
+      }
     } else {
       config.reportFlowConfig = savedFlowEntry;
+      if (config.grievanceFlowConfig?.enabled) {
+        config.grievanceFlowConfig = disableMetaFlowConfig(config.grievanceFlowConfig) as any;
+      }
     }
     config.updatedBy = user?._id;
     await config.save();

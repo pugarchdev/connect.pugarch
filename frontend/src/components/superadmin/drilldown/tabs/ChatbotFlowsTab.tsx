@@ -190,7 +190,9 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
     setActivatingMetaFlowId(`${target}:${flow.id}`);
     try {
       const configKey = target === "grievance" ? "grievanceFlowConfig" : "reportFlowConfig";
+      const otherConfigKey = target === "grievance" ? "reportFlowConfig" : "grievanceFlowConfig";
       const existingFlowCfg = whatsappConfig[configKey] || {};
+      const existingOtherCfg = whatsappConfig[otherConfigKey] || {};
       const nextFlowCfg = {
         ...existingFlowCfg,
         enabled: true,
@@ -199,11 +201,20 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
         singleScreen: true,
         flowMode: String(flow.status || "").toUpperCase() === "PUBLISHED" ? "published" : "draft",
       };
+      const disabledOtherCfg = {
+        ...existingOtherCfg,
+        enabled: false,
+        flowId: "",
+        flowName: "",
+      };
       await whatsappAPI.updateConfig(whatsappConfig._id, {
         [configKey]: nextFlowCfg,
+        [otherConfigKey]: disabledOtherCfg,
       });
       setWhatsappConfig((prev: any) =>
-        prev ? { ...prev, [configKey]: nextFlowCfg } : prev,
+        prev
+          ? { ...prev, [configKey]: nextFlowCfg, [otherConfigKey]: disabledOtherCfg }
+          : prev,
       );
       invalidate(JSON.stringify(["whatsapp-config", companyId]));
       toast.success(
@@ -543,6 +554,7 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
         applyFlowsMutation((prev) =>
           prev.map((f) => ({ ...f, isActive: String(f._id) === String(flowId) })),
         );
+        invalidate(JSON.stringify(["whatsapp-config", companyId]));
         void fetchData(true, false, true);
       } else {
         toast.error(res?.message || "Failed to set active flow");
@@ -1373,64 +1385,227 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
         </TabsContent>
 
         <TabsContent value="meta-flows" className="space-y-4 pt-2">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h4 className="text-sm font-bold text-slate-800">
-                Meta WhatsApp Flows (WABA)
-              </h4>
-              <p className="text-xs text-slate-500">
-                Manage your active Report Flow and Grievance Flow.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loadingMetaFlows}
-              onClick={() => fetchMetaFlows()}
-              className="gap-1.5 self-start sm:self-auto"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingMetaFlows ? "animate-spin" : ""}`} />
-              {loadingMetaFlows ? "Syncing..." : "Refresh Meta Flows"}
-            </Button>
-          </div>
+          {(() => {
+            const REPORT_OPERATIONAL_FLOW_ID = "pugarch_saafai_fsm_reports";
+            const reportCfg = whatsappConfig?.reportFlowConfig;
+            const grievanceCfg = whatsappConfig?.grievanceFlowConfig;
+            const isReportMetaActive = Boolean(reportCfg?.enabled && reportCfg?.flowId);
+            const isGrievanceMetaActive = Boolean(grievanceCfg?.enabled && grievanceCfg?.flowId);
+            const hasDualActiveMetaFlows = isReportMetaActive && isGrievanceMetaActive;
+            const isReportOperationalActive = activeFlow?.flowId === REPORT_OPERATIONAL_FLOW_ID;
+            const isNonReportOperationalActive = Boolean(
+              activeFlow && activeFlow.flowId !== REPORT_OPERATIONAL_FLOW_ID,
+            );
+            const matchingReportOperationalFlow = operationalFlows.find(
+              (f) => f.flowId === REPORT_OPERATIONAL_FLOW_ID,
+            );
+            const matchingGrievanceOperationalFlow = operationalFlows.find(
+              (f) =>
+                f.flowId !== REPORT_OPERATIONAL_FLOW_ID &&
+                /pugarch|grievance/i.test(String(f.flowName || f.name || "")),
+            );
+            const hasOperationalMismatch =
+              !hasDualActiveMetaFlows &&
+              ((isReportOperationalActive && isGrievanceMetaActive) ||
+                (isNonReportOperationalActive && isReportMetaActive));
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 px-4 py-3 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
-                  Active Report Flow
-                </p>
-                <p className="text-xs font-bold text-slate-900 truncate">
-                  {whatsappConfig?.reportFlowConfig?.flowName ||
-                    metaFlows.find((f) => f.id === whatsappConfig?.reportFlowConfig?.flowId)?.name ||
-                    "Not Set"}
-                </p>
-              </div>
-              {whatsappConfig?.reportFlowConfig?.flowId && (
-                <span className="shrink-0 rounded bg-white px-2 py-0.5 text-[10px] font-mono text-indigo-700 border border-indigo-200">
-                  {whatsappConfig.reportFlowConfig.flowId}
-                </span>
-              )}
-            </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 px-4 py-3 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600">
-                  Active Grievance Flow
-                </p>
-                <p className="text-xs font-bold text-slate-900 truncate">
-                  {whatsappConfig?.grievanceFlowConfig?.flowName ||
-                    metaFlows.find((f) => f.id === whatsappConfig?.grievanceFlowConfig?.flowId)?.name ||
-                    "Not Set"}
-                </p>
-              </div>
-              {whatsappConfig?.grievanceFlowConfig?.flowId && (
-                <span className="shrink-0 rounded bg-white px-2 py-0.5 text-[10px] font-mono text-emerald-700 border border-emerald-200">
-                  {whatsappConfig.grievanceFlowConfig.flowId}
-                </span>
-              )}
-            </div>
-          </div>
+            const activeTarget: "report" | "grievance" | null = isReportMetaActive
+              ? "report"
+              : isGrievanceMetaActive
+                ? "grievance"
+                : null;
+            const activeCfg =
+              activeTarget === "report"
+                ? reportCfg
+                : activeTarget === "grievance"
+                  ? grievanceCfg
+                  : null;
+            const activeMetaFlowName =
+              activeCfg?.flowName ||
+              metaFlows.find((f) => f.id === activeCfg?.flowId)?.name ||
+              "";
+
+            return (
+              <>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-800">
+                      Meta WhatsApp Flows (WABA)
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      Only one Meta Flow (Report Flow or Grievance Flow) can be active at a time.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loadingMetaFlows}
+                    onClick={() => fetchMetaFlows()}
+                    className="gap-1.5 self-start sm:self-auto"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingMetaFlows ? "animate-spin" : ""}`} />
+                    {loadingMetaFlows ? "Syncing..." : "Refresh Meta Flows"}
+                  </Button>
+                </div>
+
+                {hasDualActiveMetaFlows ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div className="text-xs text-rose-800">
+                        <p className="font-bold">
+                          Both Report Flow and Grievance Flow are currently active.
+                        </p>
+                        <p className="text-rose-700 mt-0.5">
+                          Only one Meta Flow should be active at a time
+                          {activeFlow
+                            ? ` (Operational Node "${activeFlow.flowName || activeFlow.name}" is deployed).`
+                            : "."}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={Boolean(activatingMetaFlowId)}
+                      onClick={() =>
+                        handleDisableMetaFlow(
+                          isNonReportOperationalActive ? "report" : "grievance",
+                        )
+                      }
+                      className="h-8 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0"
+                    >
+                      {isNonReportOperationalActive
+                        ? "Disable Report Flow"
+                        : "Disable Grievance Flow"}
+                    </Button>
+                  </div>
+                ) : (
+                  <div
+                    className={`rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      activeTarget === "grievance"
+                        ? "border-emerald-200 bg-emerald-50/40"
+                        : activeTarget === "report"
+                          ? "border-indigo-200 bg-indigo-50/40"
+                          : "border-slate-200 bg-slate-50/60"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p
+                          className={`text-[10px] font-black uppercase tracking-widest ${
+                            activeTarget === "grievance"
+                              ? "text-emerald-600"
+                              : activeTarget === "report"
+                                ? "text-indigo-600"
+                                : "text-slate-500"
+                          }`}
+                        >
+                          Active Meta Flow
+                        </p>
+                        {activeTarget && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider border ${
+                              activeTarget === "grievance"
+                                ? "bg-emerald-100 text-emerald-700 border-emerald-200"
+                                : "bg-indigo-100 text-indigo-700 border-indigo-200"
+                            }`}
+                          >
+                            {activeTarget === "grievance" ? "Grievance Flow" : "Report Flow"}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-bold text-slate-900 truncate mt-0.5">
+                        {activeTarget
+                          ? activeMetaFlowName || activeCfg?.flowId
+                          : "No Active Meta Flow — select one below to activate"}
+                      </p>
+                    </div>
+                    {activeTarget && activeCfg?.flowId && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`rounded bg-white px-2 py-0.5 text-[10px] font-mono border ${
+                            activeTarget === "grievance"
+                              ? "text-emerald-700 border-emerald-200"
+                              : "text-indigo-700 border-indigo-200"
+                          }`}
+                        >
+                          {activeCfg.flowId}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={Boolean(activatingMetaFlowId)}
+                          onClick={() => handleDisableMetaFlow(activeTarget)}
+                          className="h-7 px-2.5 border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-bold"
+                        >
+                          {activatingMetaFlowId === `disable:${activeTarget}` ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            "Disable"
+                          )}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hasOperationalMismatch && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="text-xs text-amber-900">
+                        <p className="font-bold">
+                          Operational Node mismatch
+                        </p>
+                        <p className="text-amber-800 mt-0.5">
+                          {isReportOperationalActive
+                            ? `Operational Node "${activeFlow?.flowName || activeFlow?.name}" is deployed for Reports, while a Grievance Meta Flow is active.`
+                            : `Operational Node "${activeFlow?.flowName || activeFlow?.name}" is deployed, while a Report Meta Flow is active.`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isReportOperationalActive && matchingGrievanceOperationalFlow && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isActivatingAny}
+                          onClick={() =>
+                            handleSetActiveFlow(matchingGrievanceOperationalFlow._id)
+                          }
+                          className="h-8 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+                        >
+                          Switch to {matchingGrievanceOperationalFlow.flowName || "Grievance Node"}
+                        </Button>
+                      )}
+                      {isNonReportOperationalActive && matchingReportOperationalFlow && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isActivatingAny}
+                          onClick={() =>
+                            handleSetActiveFlow(matchingReportOperationalFlow._id)
+                          }
+                          className="h-8 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+                        >
+                          Switch to {matchingReportOperationalFlow.flowName || "Reports Node"}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {loadingMetaFlows && metaFlows.length === 0 ? (
             <div className="flex min-h-[220px] items-center justify-center rounded-2xl border border-slate-200 bg-white">
@@ -1451,20 +1626,28 @@ export default function ChatbotFlowsTab({ companyId }: ChatbotFlowsTabProps) {
               {[...publishedMetaFlows]
                 .sort((a, b) => {
                   const aActive =
-                    a.id === whatsappConfig?.reportFlowConfig?.flowId ||
-                    a.id === whatsappConfig?.grievanceFlowConfig?.flowId;
+                    (whatsappConfig?.reportFlowConfig?.enabled &&
+                      a.id === whatsappConfig?.reportFlowConfig?.flowId) ||
+                    (whatsappConfig?.grievanceFlowConfig?.enabled &&
+                      a.id === whatsappConfig?.grievanceFlowConfig?.flowId);
                   const bActive =
-                    b.id === whatsappConfig?.reportFlowConfig?.flowId ||
-                    b.id === whatsappConfig?.grievanceFlowConfig?.flowId;
+                    (whatsappConfig?.reportFlowConfig?.enabled &&
+                      b.id === whatsappConfig?.reportFlowConfig?.flowId) ||
+                    (whatsappConfig?.grievanceFlowConfig?.enabled &&
+                      b.id === whatsappConfig?.grievanceFlowConfig?.flowId);
                   if (aActive !== bActive) return aActive ? -1 : 1;
                   return String(a.name || "").localeCompare(String(b.name || ""));
                 })
                 .map((flow) => {
                   const isGrievanceCategory = /grievance/i.test(String(flow.name || ""));
-                  const isActiveReportFlow =
-                    whatsappConfig?.reportFlowConfig?.flowId === flow.id;
-                  const isActiveGrievanceFlow =
-                    whatsappConfig?.grievanceFlowConfig?.flowId === flow.id;
+                  const isActiveReportFlow = Boolean(
+                    whatsappConfig?.reportFlowConfig?.enabled &&
+                      whatsappConfig?.reportFlowConfig?.flowId === flow.id,
+                  );
+                  const isActiveGrievanceFlow = Boolean(
+                    whatsappConfig?.grievanceFlowConfig?.enabled &&
+                      whatsappConfig?.grievanceFlowConfig?.flowId === flow.id,
+                  );
                   const isActive = isGrievanceCategory
                     ? isActiveGrievanceFlow
                     : isActiveReportFlow;

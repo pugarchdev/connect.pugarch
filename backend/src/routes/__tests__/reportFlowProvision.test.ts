@@ -576,6 +576,55 @@ test('GET /report-flows and POST /report-flow/publish: endpoint validation, idem
       });
       assert.equal(putChangedRes.status, 200);
       assert.equal(activeDoc.reportFlowConfig.flowName, undefined);
+
+      // I) Mutual exclusivity: only one Meta Flow (report OR grievance) can be active at a time
+      const putGrievanceRes = await httpRequest(`${baseUrl}/69c239c49eb60be8ef398211`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          grievanceFlowConfig: {
+            enabled: true,
+            flowId: '777888999',
+            flowName: 'PugArch Grievance v3',
+            flowMode: 'published',
+            singleScreen: true,
+          },
+        }),
+      });
+      assert.equal(putGrievanceRes.status, 200);
+      assert.equal(activeDoc.grievanceFlowConfig.enabled, true);
+      assert.equal(activeDoc.grievanceFlowConfig.flowId, '777888999');
+      assert.equal(activeDoc.reportFlowConfig.enabled, false);
+      assert.equal(activeDoc.reportFlowConfig.flowId, '');
+      assert.equal(activeDoc.reportFlowConfig.privateKey, existingPrivateKey);
+
+      const putBothRes = await httpRequest(`${baseUrl}/69c239c49eb60be8ef398211`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reportFlowConfig: { enabled: true, flowId: '111222333', flowMode: 'published' },
+          grievanceFlowConfig: { enabled: true, flowId: '777888999', flowMode: 'published' },
+        }),
+      });
+      assert.equal(putBothRes.status, 400);
+
+      const putReportAgainRes = await httpRequest(`${baseUrl}/69c239c49eb60be8ef398211`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reportFlowConfig: {
+            enabled: true,
+            flowId: '111222333',
+            flowName: 'FSM & Saafai v2.1',
+            flowMode: 'published',
+            singleScreen: true,
+          },
+        }),
+      });
+      assert.equal(putReportAgainRes.status, 200);
+      assert.equal(activeDoc.reportFlowConfig.enabled, true);
+      assert.equal(activeDoc.grievanceFlowConfig.enabled, false);
+      assert.equal(activeDoc.grievanceFlowConfig.flowId, '');
     });
   } finally {
     CompanyWhatsAppConfig.findById = origFindById;

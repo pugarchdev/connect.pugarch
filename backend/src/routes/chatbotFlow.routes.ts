@@ -3,7 +3,10 @@ import mongoose from 'mongoose';
 import ChatbotFlow from '../models/ChatbotFlow';
 import Company from '../models/Company';
 import CompanyWhatsAppConfig from '../models/CompanyWhatsAppConfig';
-import { ensurePugarchExternalReportFlow } from '../services/whatsappExternalReportFlow';
+import {
+  ensurePugarchExternalReportFlow,
+  PUGARCH_EXTERNAL_REPORT_FLOW_ID,
+} from '../services/whatsappExternalReportFlow';
 import { authenticate } from '../middleware/auth';
 import { requireSuperAdmin } from '../middleware/rbac';
 import { logger } from '../config/logger';
@@ -36,6 +39,52 @@ import {
 } from '../config/whatsappLimits';
 
 const router = express.Router();
+
+function disableMetaFlowSubConfig(subCfg: any) {
+  if (!subCfg) return undefined;
+  const plain = subCfg.toObject ? subCfg.toObject() : { ...subCfg };
+  const next: Record<string, any> = {
+    ...plain,
+    enabled: false,
+    flowId: '',
+  };
+  delete next.flowName;
+  return next;
+}
+
+/**
+ * Keep Meta Flow configs (reportFlowConfig / grievanceFlowConfig) aligned with the active
+ * Operational Node so incompatible Meta Flows never remain active simultaneously.
+ */
+function syncMetaFlowConfigsWithOperationalFlow(
+  waConfig: any,
+  flow: any,
+  isActivating: boolean
+): boolean {
+  if (!waConfig || !flow) return false;
+  const isReportFlow = flow.flowId === PUGARCH_EXTERNAL_REPORT_FLOW_ID;
+  let changed = false;
+
+  if (isActivating) {
+    if (isReportFlow && waConfig.grievanceFlowConfig?.enabled) {
+      waConfig.grievanceFlowConfig = disableMetaFlowSubConfig(waConfig.grievanceFlowConfig);
+      changed = true;
+    } else if (!isReportFlow && waConfig.reportFlowConfig?.enabled) {
+      waConfig.reportFlowConfig = disableMetaFlowSubConfig(waConfig.reportFlowConfig);
+      changed = true;
+    }
+  } else {
+    if (isReportFlow && waConfig.reportFlowConfig?.enabled) {
+      waConfig.reportFlowConfig = disableMetaFlowSubConfig(waConfig.reportFlowConfig);
+      changed = true;
+    } else if (!isReportFlow && waConfig.grievanceFlowConfig?.enabled) {
+      waConfig.grievanceFlowConfig = disableMetaFlowSubConfig(waConfig.grievanceFlowConfig);
+      changed = true;
+    }
+  }
+
+  return changed;
+}
 
 /** Validate step against WhatsApp Business API limits. Returns error message or null. */
 function validateStepWhatsAppLimits(step: any, index: number): string | null {
@@ -1132,6 +1181,12 @@ router.post('/:id/activate', authenticate, requireSuperAdmin, async (req: Reques
     // Activate this flow
     flow.isActive = true;
     await flow.save();
+
+    const waConfig = await CompanyWhatsAppConfig.findOne({ companyId: flow.companyId });
+    if (waConfig && syncMetaFlowConfigsWithOperationalFlow(waConfig, flow, true)) {
+      await waConfig.save();
+    }
+
     await FlowCacheService.invalidateCompanyCache(flow.companyId.toString());
     await invalidateWhatsAppTenantCacheForCompany(flow.companyId.toString());
 
@@ -1180,6 +1235,13 @@ router.post('/:id/deactivate', authenticate, requireSuperAdmin, async (req: Requ
       { companyId: flow.companyId },
       { $pull: { activeFlows: flow._id } }
     );
+
+    const waConfigs = await CompanyWhatsAppConfig.find({ companyId: flow.companyId });
+    for (const waConfig of waConfigs) {
+      if (syncMetaFlowConfigsWithOperationalFlow(waConfig, flow, false)) {
+        await waConfig.save();
+      }
+    }
 
     await FlowCacheService.invalidateCompanyCache(flow.companyId.toString());
     await invalidateWhatsAppTenantCacheForCompany(flow.companyId.toString());
@@ -1237,6 +1299,7 @@ router.post('/:id/set-active-flow', authenticate, requireSuperAdmin, async (req:
         isActive: true,
         priority: 0
       }] as any;
+      syncMetaFlowConfigsWithOperationalFlow(waConfig, flow, true);
       await waConfig.save();
       await FlowCacheService.invalidateCompanyCache(flow.companyId.toString());
       await invalidateWhatsAppTenantCacheForCompany(flow.companyId.toString());

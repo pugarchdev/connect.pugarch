@@ -3885,14 +3885,11 @@ async function handleGreeting(
     await updateSession(session);
     const started = await handleExternalReportGreetingExtension(company, from, session);
     if (!started) {
-      const grievanceLaunched = await launchGrievanceMetaFlow(company, from, session);
-      if (!grievanceLaunched) {
-        await sendWhatsAppMessage(
-          company,
-          from,
-          "Sorry, your mobile number is not registered in any of the systems.",
-        );
-      }
+      await sendWhatsAppMessage(
+        company,
+        from,
+        "Sorry, your mobile number is not registered in any of the systems.",
+      );
     }
     return;
   }
