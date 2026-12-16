@@ -371,8 +371,7 @@ export default function LoginPage() {
                     className="w-full h-14 bg-slate-900 hover:bg-sky-600 text-white font-black rounded-2xl shadow-xl shadow-slate-900/10 hover:shadow-sky-500/25 hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-300 text-xs uppercase tracking-[0.2em] relative overflow-hidden group/btn"
                   >
                     {loading ? (
-                      <div className="flex items-center gap-2">
-                        <LoadingSpinner className="!w-4 !h-4 !text-white" />
+                      <div className="flex items-center justify-center">
                         <span>Validating Credentials...</span>
                       </div>
                     ) : (
