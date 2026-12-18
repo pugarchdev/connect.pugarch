@@ -3395,6 +3395,7 @@ function DashboardPageClientContent() {
       return new Set([
         "overview",
         "analytics",
+        "reports",
         "grievances",
         "defaulters",
         "appointments",

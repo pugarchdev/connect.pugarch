@@ -5,6 +5,7 @@ import {
   BellRing,
   Building,
   CalendarCheck,
+  FileBarChart2,
   FileText,
   Layers,
   LayoutGrid,
@@ -124,6 +125,15 @@ export function DashboardNavigation({
             value: "defaulters",
             label: "Defaulters Ledger",
             icon: ShieldAlert,
+          },
+        ]
+      : []),
+    ...(isCompanyAdminRole && !isSuperAdminUser && hasGrievanceModule
+      ? [
+          {
+            value: "reports",
+            label: "Reports",
+            icon: FileBarChart2,
           },
         ]
       : []),

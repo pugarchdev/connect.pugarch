@@ -173,4 +173,51 @@ export const exportAPI = {
     window.URL.revokeObjectURL(downloadUrl);
     document.body.removeChild(a);
   },
+
+  /**
+   * Export comprehensive Company Admin Grievance Report (Excel)
+   */
+  exportGrievanceReport: async (params?: {
+    period?: string;
+    startDate?: string;
+    endDate?: string;
+    departmentId?: string;
+    subDepartmentId?: string;
+    category?: string;
+  }): Promise<void> => {
+    const url = resolveExportUrl('/export/grievance-report');
+    if (params?.period) url.searchParams.append('period', params.period);
+    if (params?.startDate) url.searchParams.append('startDate', params.startDate);
+    if (params?.endDate) url.searchParams.append('endDate', params.endDate);
+    if (params?.departmentId) url.searchParams.append('departmentId', params.departmentId);
+    if (params?.subDepartmentId) url.searchParams.append('subDepartmentId', params.subDepartmentId);
+    if (params?.category) url.searchParams.append('category', params.category);
+
+    const response = await fetch(url.toString(), {
+      headers: {
+        'Authorization': `Bearer ${localStorage.getItem('accessToken')}`,
+      },
+    });
+
+    if (!response.ok) {
+      let message = 'Failed to export grievance report';
+      try {
+        const errJson = await response.json();
+        if (errJson?.message) message = errJson.message;
+      } catch {
+        // ignore JSON parse errors
+      }
+      throw new Error(message);
+    }
+
+    const blob = await response.blob();
+    const downloadUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = `grievance-report-${new Date().toISOString().split('T')[0]}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(downloadUrl);
+    document.body.removeChild(a);
+  },
 };

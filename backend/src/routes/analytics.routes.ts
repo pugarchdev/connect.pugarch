@@ -23,5 +23,6 @@ router.get('/appointments/by-date', requirePermission(Permission.VIEW_ANALYTICS)
 router.get('/performance', requirePermission(Permission.VIEW_ANALYTICS), analyticsController.performance);
 router.get('/hourly', requirePermission(Permission.VIEW_ANALYTICS), analyticsController.hourly);
 router.get('/category', requirePermission(Permission.VIEW_ANALYTICS), analyticsController.category);
+router.get('/reports/grievances', requirePermission(Permission.VIEW_ANALYTICS), analyticsController.grievanceReport);
 
 export default router;

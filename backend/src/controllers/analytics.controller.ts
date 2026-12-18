@@ -6,6 +6,7 @@ import Department from '../models/Department';
 import User from '../models/User';
 import { getDepartmentHierarchyIds } from '../utils/departmentUtils';
 import { resolveUserHierarchyLevel } from '../utils/accessControl';
+import { generateCompanyGrievanceReport } from '../services/grievanceReport.service';
 
 import { Permission, UserRole, GrievanceStatus, AppointmentStatus, Module, SLA_CONFIG } from '../config/constants';
 
@@ -1058,5 +1059,50 @@ export const category = async (req: Request, res: Response) => {
     });
   } catch (error: any) {
     res.status(500).json({ success: false, message: 'Failed to fetch category analytics', error: error.message });
+  }
+};
+
+export const grievanceReport = async (req: Request, res: Response) => {
+  try {
+    const currentUser = req.user as any;
+    const userLevel = resolveUserHierarchyLevel(currentUser);
+
+    if (!currentUser || currentUser.isSuperAdmin || userLevel !== 1 || !currentUser.companyId) {
+      res.status(403).json({
+        success: false,
+        message: 'Access denied. Grievance reports are available to Company Admin only.'
+      });
+      return;
+    }
+
+    const { period, startDate, endDate, departmentId, subDepartmentId, category: categoryFilter } = req.query as {
+      period?: string;
+      startDate?: string;
+      endDate?: string;
+      departmentId?: string;
+      subDepartmentId?: string;
+      category?: string;
+    };
+
+    const report = await generateCompanyGrievanceReport({
+      companyId: currentUser.companyId,
+      period: period || 'all',
+      startDate,
+      endDate,
+      departmentId,
+      subDepartmentId,
+      category: categoryFilter
+    });
+
+    res.json({
+      success: true,
+      data: report
+    });
+  } catch (error: any) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to generate grievance report',
+      error: error.message
+    });
   }
 };

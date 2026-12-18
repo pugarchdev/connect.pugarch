@@ -88,6 +88,8 @@ import {
   getScopedCompanyId,
 } from "@/lib/tenant-config";
 import DefaultersLedgerView from "@/components/dashboard/DefaultersLedgerView";
+import CompanyAdminReportsView from "@/components/dashboard/CompanyAdminReportsView";
+import { OverviewGrievanceReportSummary } from "@/components/dashboard/OverviewGrievanceReportSummary";
 
 const TabLoader = ({ text }: { text: string }) => (
   <div className="flex min-h-[60vh] items-center justify-center rounded-2xl border border-slate-200/60 bg-white/90 p-8 shadow-sm">
@@ -652,6 +654,11 @@ export function DashboardTabPanels(props: DashboardTabPanelsProps) {
                   onOpenAvailability={() => setShowAvailabilityCalendar(true)}
                   onOpenAnalytics={() => setActiveTab("analytics")}
                   hasAppointmentModule={hasModule(Module.APPOINTMENT)}
+                />
+
+                <OverviewGrievanceReportSummary
+                  visible={Boolean(isCompanyAdminRole && !isSuperAdminUser && hasModule(Module.GRIEVANCE))}
+                  onOpenReports={() => setActiveTab("reports")}
                 />
               </TabsContent>
 
@@ -3798,6 +3805,26 @@ export function DashboardTabPanels(props: DashboardTabPanelsProps) {
                         setTransferWorkloadUser(officer);
                         setShowTransferWorkloadDialog(true);
                       }
+                    }}
+                  />
+                </TabsContent>
+              )}
+
+              {/* Company Admin Only Grievance Reports Tab */}
+              {hasModule(Module.GRIEVANCE) && isCompanyAdminRole && !isSuperAdminUser && (
+                <TabsContent value="reports" className="space-y-4">
+                  <CompanyAdminReportsView
+                    isCompanyAdmin={Boolean(isCompanyAdminRole && !isSuperAdminUser)}
+                    onDrilldownDepartment={(departmentId, statusFilter) => {
+                      setActiveTab("grievances");
+                      setGrievancePage(1);
+                      setGrievanceSearch("");
+                      setGrievanceFilters((prev) => ({
+                        ...prev,
+                        departmentId,
+                        status: statusFilter || "ALL",
+                        slaStatus: "",
+                      }));
                     }}
                   />
                 </TabsContent>
